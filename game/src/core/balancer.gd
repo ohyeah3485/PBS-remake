@@ -49,6 +49,8 @@ const CAPTURE_GAIN := 1.0
 const GET_UP_DELAY := 0.8
 const GET_UP_DURATION := 0.55
 const GET_UP_TILT := 0.65
+const RECOVERY_MUSCLE_MULTIPLIER := 2.0
+const RECOVERY_ASSIST_TILT := 0.82
 ## Frequency of the capture-point foot placement (sqrt(g / hip height)).
 const OMEGA := 5.72
 
@@ -168,7 +170,7 @@ func intent() -> Intent:
 func apply_stiffness() -> void:
 	if ragdoll == null or ragdoll.is_dead or _get_up_active:
 		return
-	var strength := GameSettings.getv("muscle_strength")
+	var strength := _effective_muscle_strength()
 	if strength <= 0.0:
 		return
 	for child_name in ragdoll.joints.keys():
@@ -238,6 +240,24 @@ func _is_grounded() -> bool:
 
 func is_getting_up() -> bool:
 	return _get_up_active
+
+
+func _effective_muscle_strength() -> float:
+	var muscle := GameSettings.getv("muscle_strength")
+	var tilted := upright < RECOVERY_ASSIST_TILT
+	if ragdoll != null:
+		if _pelvis != null and is_instance_valid(_pelvis):
+			tilted = tilted or absf(wrapf(
+					_pelvis.global_rotation - ragdoll.global_rotation, -PI, PI)) > 0.95
+		if _torso != null and is_instance_valid(_torso):
+			tilted = tilted or absf(wrapf(
+					_torso.global_rotation - ragdoll.global_rotation, -PI, PI)) > 0.95
+	# Give the balance and leg servos extra authority when the intact body is
+	# grounded and leaning, instead of adding a vertical shove that can bounce
+	# the hips away from the floor.
+	if grounded and tilted:
+		muscle *= RECOVERY_MUSCLE_MULTIPLIER
+	return muscle
 
 
 func _begin_get_up() -> bool:
@@ -385,7 +405,7 @@ func aim_direction() -> Vector2:
 # balance
 # --------------------------------------------------------------------------
 func _balance(delta: float, spine: float) -> void:
-	var muscle := GameSettings.getv("muscle_strength")
+	var muscle := _effective_muscle_strength()
 	if muscle <= 0.0 or not is_instance_valid(_pelvis):
 		return
 	var want_speed := move_input * GameSettings.getv("move_speed") * (0.5 if crouch else 1.0)
@@ -425,12 +445,9 @@ func _balance(delta: float, spine: float) -> void:
 	if not grounded:
 		_pelvis.apply_torque(-move_input * 2600.0 * muscle)
 
-	# 5. Stumble recovery: past ~60 degrees the legs kick out and the hips are
-	#    lifted, so a knocked-over body can get back up instead of staying down.
-	if upright < 0.55 and grounded:
-		# The extra upward force must exceed gravity to actually lift a prone body.
-		_pelvis.apply_torque(-signf(spine) * 18000.0 * muscle)
-		_pelvis.apply_central_force(Vector2(0.0, -1800.0 * muscle * _pelvis.mass))
+	# Recovery is handled by the stronger tilted-body servos and the scripted
+	# get-up pose below. Avoid the old pelvis-only launch force: it could bounce
+	# the hips away from the floor and make the body fall again.
 
 
 # --------------------------------------------------------------------------
@@ -445,14 +462,15 @@ func _legs(delta: float) -> void:
 	var foot_f: RigidBody2D = ragdoll.part("foot_f")
 	if thigh_n == null or thigh_f == null or foot_n == null or foot_f == null:
 		return
-	var muscle := GameSettings.getv("muscle_strength")
+	var muscle := _effective_muscle_strength()
 	var pelvic := _pelvis.global_position
 	var moving := absf(move_input) > 0.15 and grounded
 	# Cadence follows how fast the hips are really travelling: no moonwalking.
 	var travel := clampf(absf(_pelvis.linear_velocity.x) / 60.0, 0.15, 1.6)
 	gait_phase += delta * (4.0 + 7.0 * travel) * (1.0 if moving else 0.25)
 
-	var ground_y := pelvic.y + 33.0
+	# In the rig's neutral pose, foot centres sit 31.5 px below the pelvis.
+	var ground_y := pelvic.y + 31.5
 	var stance := 4.0 if crouch else 2.0
 	var stride := (15.0 if not crouch else 8.0) * (0.4 + travel * 0.6)
 	var swing_n := sin(gait_phase) * (1.0 if moving else 0.0)
