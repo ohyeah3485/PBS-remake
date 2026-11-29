@@ -1,0 +1,13 @@
+{
+ "tile_size": 16,
+ "columns": [
+  "ground",
+  "ground_top",
+  "metal",
+  "concrete",
+  "crate",
+  "hazard",
+  "glass",
+  "ladder"
+ ]
+}
