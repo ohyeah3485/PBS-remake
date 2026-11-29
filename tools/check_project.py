@@ -184,6 +184,21 @@ def check_gd(classes: dict[str, str], autoloads: list[str]) -> None:
                     err(f"{rel(path)}: extends missing {base}")
             elif base not in known_types and base not in BUILTIN_TYPES:
                 err(f"{rel(path)}: extends unknown type '{base}'")
+        # Static calls like Weapon.load_all() must resolve to a static func
+        # declared by that class_name -- this caught a real bug where load_all()
+        # was accidentally nested inside an inner class.
+        for m in re.finditer(r'\b([A-Z]\w+)\.(\w+)\(', text):
+            cls, fn = m.group(1), m.group(2)
+            if cls not in classes:
+                continue
+            if fn in ("new", "GunData"):
+                continue
+            target = open(classes[cls]).read()
+            declared = set(re.findall(r'^(?:static )?func (\w+)', target, re.M))
+            props = set(re.findall(r'^(?:var|const) (\w+)', target, re.M))
+            if fn not in declared and fn not in props:
+                err(f"{rel(path)}: {cls}.{fn}() is not declared by {rel(classes[cls])}")
+
         # duplicate function definitions
         funcs = re.findall(r"^func\s+(\w+)", text, re.M)
         dupes = {f for f in funcs if funcs.count(f) > 1}

@@ -110,7 +110,7 @@ func setv(key: String, value: float) -> void:
 
 
 func reset() -> void:
-	for k in DEFAULTS:
+	for k: Variant in DEFAULTS:
 		values[k] = DEFAULTS[k]
 	changed.emit()
 
@@ -141,21 +141,21 @@ func _ensure_bus(bus_name: String, volume_db: float) -> void:
 # Input: built in code so there is no fragile input map in project.godot.
 # --------------------------------------------------------------------------
 func _ensure_input_map() -> void:
-	for action in ACTION_KEYS.keys():
-		if not InputMap.has_action(action):
-			InputMap.add_action(action, 0.2)
-	for action in ACTION_KEYS.keys():
+	for action: Variant in ACTION_KEYS.keys():
+		if not InputMap.has_action(str(action)):
+			InputMap.add_action(str(action), 0.2)
+	for action: Variant in ACTION_KEYS.keys():
 		var keys: Array = ACTION_KEYS[action]
-		for code in keys:
+		for code: Variant in keys:
 			var ev: InputEvent
 			if code is int and code >= MOUSE_BUTTON_LEFT and code <= MOUSE_BUTTON_XBUTTON2:
 				ev = InputEventMouseButton.new()
-				(ev as InputEventMouseButton).button_index = code
+				(ev as InputEventMouseButton).button_index = int(code)
 			else:
 				ev = InputEventKey.new()
-				(ev as InputEventKey).physical_keycode = code
-			if not _has_event(action, ev):
-				InputMap.action_add_event(action, ev)
+				(ev as InputEventKey).physical_keycode = int(code)
+			if not _has_event(str(action), ev):
+				InputMap.action_add_event(str(action), ev)
 
 
 func _has_event(action: String, ev: InputEvent) -> bool:

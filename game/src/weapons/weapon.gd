@@ -40,52 +40,71 @@ class GunData:
 	func muzzle_offset() -> Vector2:
 		return Vector2(muzzle.x - grip.x + 1.0, muzzle.y - grip.y)
 
-	static var _cache: Dictionary = {}
 
-	static func load_all() -> Dictionary:
-		if not _cache.is_empty():
-			return _cache
-		var f := FileAccess.open(GUNS_PATH, FileAccess.READ)
-		if f == null:
-			push_error("Weapon: cannot open " + GUNS_PATH)
-			return _cache
-		var parsed: Variant = JSON.parse_string(f.get_as_text())
-		if not (parsed is Dictionary) or not (parsed as Dictionary).has("guns"):
-			return _cache
-		var guns: Dictionary = (parsed as Dictionary)["guns"]
-		for gun_name in guns:
-			var d: Dictionary = guns[gun_name]
-			var g := GunData.new()
-			g.name = str(gun_name)
-			g.texture = load(TEX_DIR + str(d.get("texture", gun_name + ".png")))
-			g.size = Vector2(float(d["size"][0]), float(d["size"][1]))
-			g.muzzle = Vector2(float(d["muzzle"][0]), float(d["muzzle"][1]))
-			g.grip = Vector2(float(d["grip"][0]), float(d["grip"][1]))
-			g.damage = float(d.get("damage", 10.0))
-			g.rate = float(d.get("rate", 0.1))
-			g.spread = float(d.get("spread", 2.0))
-			g.speed = float(d.get("speed", 1500.0))
-			g.mag = int(d.get("mag", 20))
-			g.reload_time = float(d.get("reload", 2.0))
-			g.recoil = float(d.get("recoil", 20.0))
-			g.automatic = bool(d.get("auto", true))
-			g.kind = str(d.get("kind", "auto"))
-			g.sound = str(d.get("sound", _default_sound(g.kind, g.recoil)))
-			_cache[g.name] = g
+# --- gun data cache (these live on Weapon, not in GunData) -----------------
+
+static var _cache: Dictionary = {}
+
+
+## Load every gun from guns.json once and return name -> GunData.
+static func load_all() -> Dictionary:
+	if not _cache.is_empty():
 		return _cache
+	var f := FileAccess.open(GUNS_PATH, FileAccess.READ)
+	if f == null:
+		push_error("Weapon: cannot open " + GUNS_PATH)
+		return _cache
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	if not (parsed is Dictionary) or not (parsed as Dictionary).has("guns"):
+		push_error("Weapon: bad JSON in " + GUNS_PATH)
+		return _cache
+	var guns: Dictionary = (parsed as Dictionary)["guns"]
+	for gun_name: Variant in guns:
+		var d: Dictionary = guns[gun_name]
+		var g := GunData.new()
+		g.name = str(gun_name)
+		g.texture = load(TEX_DIR + str(d.get("texture", gun_name + ".png")))
+		g.size = Vector2(float(d["size"][0]), float(d["size"][1]))
+		g.muzzle = Vector2(float(d["muzzle"][0]), float(d["muzzle"][1]))
+		g.grip = Vector2(float(d["grip"][0]), float(d["grip"][1]))
+		g.damage = float(d.get("damage", 10.0))
+		g.rate = float(d.get("rate", 0.1))
+		g.spread = float(d.get("spread", 2.0))
+		g.speed = float(d.get("speed", 1500.0))
+		g.mag = int(d.get("mag", 20))
+		g.reload_time = float(d.get("reload", 2.0))
+		g.recoil = float(d.get("recoil", 20.0))
+		g.automatic = bool(d.get("auto", true))
+		g.kind = str(d.get("kind", "auto"))
+		g.sound = str(d.get("sound", _default_sound(g.kind, g.recoil)))
+		_cache[g.name] = g
+	return _cache
 
-	static func _default_sound(kind: String, recoil: float) -> String:
-		if recoil >= 80.0:
-			return "shot_sniper"
-		if recoil >= 60.0:
-			return "shot_heavy"
-		match kind:
-			"pistol":
-				return "shot_pistol"
-			"rifle":
-				return "shot_rifle"
-			_:
-				return "shot_smg" if recoil < 20.0 else "shot_rifle"
+
+## Every gun name, sorted, for menus and the debug cycle key.
+static func gun_names() -> Array:
+	var names := load_all().keys()
+	names.sort()
+	return names
+
+
+## One gun by name, or null.
+static func gun_data(gun_name: String) -> GunData:
+	return load_all().get(gun_name, null)
+
+
+static func _default_sound(kind: String, recoil: float) -> String:
+	if recoil >= 80.0:
+		return "shot_sniper"
+	if recoil >= 60.0:
+		return "shot_heavy"
+	match kind:
+		"pistol":
+			return "shot_pistol"
+		"rifle":
+			return "shot_rifle"
+		_:
+			return "shot_smg" if recoil < 20.0 else "shot_rifle"
 
 
 var data: GunData
@@ -109,7 +128,7 @@ var _dropped := false
 # construction
 # --------------------------------------------------------------------------
 static func make(gun_name: String) -> Weapon:
-	var g: GunData = load_all().get(gun_name, null)
+	var g: GunData = gun_data(gun_name)
 	if g == null:
 		push_error("Weapon: unknown gun '%s'" % gun_name)
 		return null
