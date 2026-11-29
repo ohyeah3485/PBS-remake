@@ -35,9 +35,6 @@ const DEBRIS_MASK := LAYER_WORLD | LAYER_PICKUP
 
 # Create joints only after the shapes have entered the physics space.
 const JOINT_DELAY_FRAMES := 2
-# Turn joints back on if a solver pass separated them more than this (px).
-const JOINT_REPAIR_TOLERANCE := 7.0
-
 static var _rig_cache: Dictionary = {}
 static var _tex_cache: Dictionary = {}
 
@@ -56,7 +53,6 @@ var head_name := "head"
 var _built := false
 var _joint_softness := 1.0
 var _frames := 0
-var _repair_accum := 0.0
 var _dead_time := 0.0
 
 # A corpse lies around this long before it fades out.
@@ -195,8 +191,7 @@ func set_joint_softness(value: float) -> void:
 			joint.softness = _joint_softness_for(joint_def)
 
 
-## (Re)create every pin joint. Called once, a couple of frames after the shapes
-## are in the world, and again when the joint-softness tuning value changes.
+## Create every pin joint once the shapes have entered the physics world.
 func rebuild_joints() -> void:
 	for j in joints.values():
 		if is_instance_valid(j):
@@ -216,7 +211,6 @@ func rebuild_joints() -> void:
 		# Higher values are looser, so map the rig's 2–8 scale to a fraction.
 		j.softness = _joint_softness_for(jd)
 		var anchor := _anchor_world(child, jd, "child_anchor")
-		j.set_meta("anchor", anchor)
 		# Zero the relative velocity across the pin, otherwise the very first
 		# physics step can pop a limb off before it has settled.
 		var va := parent.linear_velocity
@@ -272,35 +266,12 @@ func _physics_process(delta: float) -> void:
 			if _dead_time > CORPSE_LIFETIME + 2.0:
 				queue_free()
 		return
-	_frames += 1
-	if _frames == JOINT_DELAY_FRAMES:
-		rebuild_joints()
-		return
-	# Safety net: if the solver ever stretches a joint wildly, re-pin it so the
-	# body cannot fall apart on its own (it should only break when we say so).
-	_repair_accum += delta
-	if _repair_accum < 0.5:
-		return
-	_repair_accum = 0.0
-	if is_dead or joints.is_empty():
-		return
-	for child_name in joints.keys():
-		var j: PinJoint2D = joints[child_name]
-		if not is_instance_valid(j):
-			joints.erase(child_name)
-			continue
-		var child: RigidBody2D = parts.get(child_name)
-		if child == null:
-			continue
-		var anchor := Vector2(j.get_meta(&"anchor", child.global_position))
-		if child.global_position.distance_to(anchor) > JOINT_REPAIR_TOLERANCE * 12.0:
-			# Far gone: silently drop this pin rather than teleporting the body.
-			j.queue_free()
-			joints.erase(child_name)
-			continue
-		# Keep the pin where it was built so the body cannot drift apart.
-		if child.global_position.distance_to(anchor) > JOINT_REPAIR_TOLERANCE:
-			j.global_position = anchor
+	if _frames < JOINT_DELAY_FRAMES:
+		_frames += 1
+		if _frames == JOINT_DELAY_FRAMES:
+			rebuild_joints()
+	# After setup, leave the pins to the physics solver. Their original world
+	# anchors are not fixed points once the whole ragdoll starts moving.
 
 
 # --------------------------------------------------------------------------
