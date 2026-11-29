@@ -1,0 +1,6 @@
+# Godot: keep binary assets binary
+*.png binary
+*.aseprite binary
+*.wav binary
+*.ttf binary
+*.otf binary

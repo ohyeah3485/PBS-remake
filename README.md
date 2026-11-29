@@ -1,2 +1,82 @@
-# PBS-remake
-Gonna remake pbs
+# PBS Remake
+
+A side-scrolling, physics-based 2D shooter in the spirit of *Plazma Burst 2*,
+built in **Godot 4.7** from the two asset packs already in this repository.
+
+Everything that moves is a ragdoll: the player, the bots, the training dummies,
+the guns on the floor, the gibs. There is not a single character animation in
+the project -- the bodies walk, aim, get knocked over and come apart because
+the physics engine is doing it.
+
+```
+game/                 the Godot project (open game/project.godot)
+  assets/             generated from the zipped packs -- see tools/
+  maps/arena.txt      the level, in plain ASCII you can edit by hand
+  src/                scripts
+tools/                asset pipeline + checkers (Python, no Godot needed)
+docs/                 how the ragdoll, balance and weapon systems work
+dummy.zip             source pack: segmented character art
+pixelguns_demo.zip    source pack: gun sprite atlas
+```
+
+## Getting started
+
+1. Install **Godot 4.7** (standard build; the project uses the Compatibility
+   renderer so it runs anywhere).
+2. Import `game/project.godot`.
+3. <kbd>F5</kbd>.
+
+Controls: <kbd>A</kbd>/<kbd>D</kbd> move, <kbd>Space</kbd> jump, mouse aim,
+<kbd>LMB</kbd> fire, <kbd>R</kbd> reload, <kbd>F</kbd> grab/drop a gun,
+<kbd>Q</kbd>/wheel cycle guns, <kbd>Shift</kbd> slow-mo, <kbd>F1</kbd> tuning
+panel, <kbd>F2</kbd> hide HUD.
+
+## What's implemented
+
+- **Active ragdolls.** 18 rigid parts, 15 pin joints, muscles that keep the body
+  standing, a force-driven gait, aim solvers for the arms, recoil that actually
+  moves you, dismemberment, and heads that pop off.
+- **Capture-point balance.** Foot placement is derived from the body's velocity
+  (`x + vx/omega`), which is what keeps a physics biped upright while running.
+  Calibrated numerically -- see `tools/sim_balance.py`.
+- **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
+  travel, drop, spark off walls and knock limbs around.
+- **A hand-editable ASCII arena** (184x34 tiles) with two buildings, a catwalk
+  over a trench, floating platforms, crates and gun pickups.
+- **Bots** that have the same physics problems you do: they strafe, burst-fire,
+  lead their shots, panic when knocked over, and go hunting for a gun if they
+  lose theirs.
+- **Feedback:** trauma-based screen shake, hitstop, blood, spinning gibs,
+  shell casings, muzzle light, 20 procedurally synthesized sounds.
+- **Live tuning:** every constant in the game is a slider in the F1 panel.
+
+## Tooling (no Godot required)
+
+```sh
+python3 tools/cut_assets.py      # rebuild every image asset from the zipped packs
+python3 tools/make_sfx.py        # rebuild all 20 sounds (pure numpy)
+python3 tools/make_map.py        # rebuild the arena (+ --preview renders a PNG)
+python3 tools/preview_rig.py     # render the ragdoll rig to tools/out/*.png
+python3 tools/sim_balance.py     # verify the balance gains still hold up
+python3 tools/check_project.py   # lint the project: paths, classes, data, API
+```
+
+`check_project.py` is the closest thing to "does it open in Godot" that can run
+headless: it resolves every `res://` path, `.tscn` reference, autoload, JSON
+data file, `GameSettings` key, input action and gun stat.
+
+## Licences
+
+The art in `dummy.zip` and `pixelguns_demo.zip` is by RandGameDev / André Nunes
+and ships with a licence that allows use in commercial and non-commercial
+projects but **not** redistribution or resale as an asset pack. The derivatives
+in `game/assets/char` and `game/assets/weapons` are cut from those files for use
+inside this game only -- see `ASSETS-LICENSE.md` before publishing.
+
+Everything else in this repository (scripts, generated tiles, background,
+sounds) is original.
+
+## Status / next steps
+
+See `docs/next-steps.md`: climbing, a level format with triggers, weapon
+animations (bolt/slide parts from the RDU sprites), and a real menu.

@@ -1,0 +1,469 @@
+{
+ "guns": {
+  "rifle_black": {
+   "texture": "rifle_black.png",
+   "kind": "auto",
+   "size": [
+    35,
+    10
+   ],
+   "muzzle": [
+    34,
+    1
+   ],
+   "grip": [
+    19,
+    9
+   ],
+   "support": [
+    30,
+    7
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 13,
+   "rate": 0.1,
+   "spread": 1.6,
+   "speed": 1500,
+   "mag": 30,
+   "reload": 1.9,
+   "recoil": 28,
+   "auto": true
+  },
+  "rifle_orange": {
+   "texture": "rifle_orange.png",
+   "kind": "auto",
+   "size": [
+    35,
+    10
+   ],
+   "muzzle": [
+    34,
+    1
+   ],
+   "grip": [
+    19,
+    9
+   ],
+   "support": [
+    30,
+    7
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 11,
+   "rate": 0.085,
+   "spread": 2.4,
+   "speed": 1450,
+   "mag": 35,
+   "reload": 2.1,
+   "recoil": 24,
+   "auto": true
+  },
+  "rifle_folded": {
+   "texture": "rifle_folded.png",
+   "kind": "auto",
+   "size": [
+    35,
+    8
+   ],
+   "muzzle": [
+    34,
+    1
+   ],
+   "grip": [
+    9,
+    7
+   ],
+   "support": [
+    20,
+    5
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 15,
+   "rate": 0.115,
+   "spread": 1.2,
+   "speed": 1600,
+   "mag": 25,
+   "reload": 1.8,
+   "recoil": 32,
+   "auto": true
+  },
+  "lmg": {
+   "texture": "lmg.png",
+   "kind": "auto",
+   "size": [
+    36,
+    11
+   ],
+   "muzzle": [
+    35,
+    2
+   ],
+   "grip": [
+    16,
+    10
+   ],
+   "support": [
+    28,
+    8
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 16,
+   "rate": 0.075,
+   "spread": 3.2,
+   "speed": 1500,
+   "mag": 60,
+   "reload": 3.0,
+   "recoil": 30,
+   "auto": true
+  },
+  "rifle_gray": {
+   "texture": "rifle_gray.png",
+   "kind": "auto",
+   "size": [
+    35,
+    9
+   ],
+   "muzzle": [
+    34,
+    2
+   ],
+   "grip": [
+    7,
+    8
+   ],
+   "support": [
+    18,
+    6
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 12,
+   "rate": 0.11,
+   "spread": 2.0,
+   "speed": 1550,
+   "mag": 30,
+   "reload": 2.0,
+   "recoil": 26,
+   "auto": true
+  },
+  "smg": {
+   "texture": "smg.png",
+   "kind": "auto",
+   "size": [
+    35,
+    11
+   ],
+   "muzzle": [
+    34,
+    2
+   ],
+   "grip": [
+    16,
+    10
+   ],
+   "support": [
+    27,
+    8
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 9,
+   "rate": 0.055,
+   "spread": 4.0,
+   "speed": 1350,
+   "mag": 40,
+   "reload": 1.7,
+   "recoil": 18,
+   "auto": true
+  },
+  "pdw": {
+   "texture": "pdw.png",
+   "kind": "auto",
+   "size": [
+    35,
+    12
+   ],
+   "muzzle": [
+    34,
+    3
+   ],
+   "grip": [
+    16,
+    11
+   ],
+   "support": [
+    27,
+    9
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 10,
+   "rate": 0.07,
+   "spread": 3.0,
+   "speed": 1400,
+   "mag": 45,
+   "reload": 2.2,
+   "recoil": 20,
+   "auto": true
+  },
+  "pistol": {
+   "texture": "pistol.png",
+   "kind": "pistol",
+   "size": [
+    14,
+    12
+   ],
+   "muzzle": [
+    13,
+    2
+   ],
+   "grip": [
+    4,
+    11
+   ],
+   "support": [
+    8,
+    9
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 22,
+   "rate": 0.2,
+   "spread": 0.8,
+   "speed": 1400,
+   "mag": 15,
+   "reload": 1.4,
+   "recoil": 22,
+   "auto": false
+  },
+  "pistol2": {
+   "texture": "pistol2.png",
+   "kind": "pistol",
+   "size": [
+    14,
+    12
+   ],
+   "muzzle": [
+    13,
+    2
+   ],
+   "grip": [
+    4,
+    11
+   ],
+   "support": [
+    8,
+    9
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 26,
+   "rate": 0.26,
+   "spread": 0.6,
+   "speed": 1450,
+   "mag": 12,
+   "reload": 1.5,
+   "recoil": 26,
+   "auto": false
+  },
+  "uzi": {
+   "texture": "uzi.png",
+   "kind": "auto",
+   "size": [
+    27,
+    11
+   ],
+   "muzzle": [
+    26,
+    2
+   ],
+   "grip": [
+    18,
+    10
+   ],
+   "support": [
+    26,
+    8
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 8,
+   "rate": 0.05,
+   "spread": 5.0,
+   "speed": 1300,
+   "mag": 32,
+   "reload": 1.6,
+   "recoil": 14,
+   "auto": true
+  },
+  "shorty": {
+   "texture": "shorty.png",
+   "kind": "auto",
+   "size": [
+    27,
+    11
+   ],
+   "muzzle": [
+    26,
+    2
+   ],
+   "grip": [
+    18,
+    10
+   ],
+   "support": [
+    26,
+    8
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 10,
+   "rate": 0.06,
+   "spread": 4.4,
+   "speed": 1300,
+   "mag": 30,
+   "reload": 1.9,
+   "recoil": 16,
+   "auto": true
+  },
+  "dmr": {
+   "texture": "dmr.png",
+   "kind": "rifle",
+   "size": [
+    46,
+    10
+   ],
+   "muzzle": [
+    45,
+    3
+   ],
+   "grip": [
+    8,
+    9
+   ],
+   "support": [
+    23,
+    7
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 45,
+   "rate": 0.55,
+   "spread": 0.4,
+   "speed": 1900,
+   "mag": 10,
+   "reload": 2.6,
+   "recoil": 75,
+   "auto": false
+  },
+  "rifle_green": {
+   "texture": "rifle_green.png",
+   "kind": "rifle",
+   "size": [
+    46,
+    10
+   ],
+   "muzzle": [
+    45,
+    3
+   ],
+   "grip": [
+    8,
+    9
+   ],
+   "support": [
+    23,
+    7
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 38,
+   "rate": 0.45,
+   "spread": 0.8,
+   "speed": 1850,
+   "mag": 12,
+   "reload": 2.4,
+   "recoil": 65,
+   "auto": false
+  },
+  "sniper": {
+   "texture": "sniper.png",
+   "kind": "rifle",
+   "size": [
+    46,
+    10
+   ],
+   "muzzle": [
+    45,
+    3
+   ],
+   "grip": [
+    8,
+    9
+   ],
+   "support": [
+    23,
+    7
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 60,
+   "rate": 0.75,
+   "spread": 0.2,
+   "speed": 2100,
+   "mag": 8,
+   "reload": 3.0,
+   "recoil": 95,
+   "auto": false
+  },
+  "battle_rifle": {
+   "texture": "battle_rifle.png",
+   "kind": "rifle",
+   "size": [
+    35,
+    8
+   ],
+   "muzzle": [
+    34,
+    2
+   ],
+   "grip": [
+    1,
+    7
+   ],
+   "support": [
+    12,
+    5
+   ],
+   "hold": {
+    "angle": -8.0
+   },
+   "damage": 34,
+   "rate": 0.32,
+   "spread": 0.6,
+   "speed": 1800,
+   "mag": 12,
+   "reload": 2.4,
+   "recoil": 58,
+   "auto": false
+  }
+ }
+}

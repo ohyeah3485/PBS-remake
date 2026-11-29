@@ -1,0 +1,15 @@
+# Godot import cache and editor state
+game/.godot/
+game/.import/
+*.translation
+
+# Python
+__pycache__/
+*.pyc
+
+# Tool output previews (regenerate with tools/*.py)
+tools/out/
+
+# OS noise
+.DS_Store
+Thumbs.db
