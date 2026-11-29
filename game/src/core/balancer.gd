@@ -147,7 +147,11 @@ func apply_stiffness() -> void:
 		var parent: RigidBody2D = ragdoll.parent_part(str(child_name))
 		if parent == null:
 			continue
-		var diff := wrapf(parent.rotation - child.rotation, -PI, PI)
+		var parent_angle := parent.rotation
+		var child_angle := child.rotation
+		if not is_finite(parent_angle) or not is_finite(child_angle):
+			continue
+		var diff := wrapf(parent_angle - child_angle, -PI, PI)
 		# A little of the run lean is added on top of "straighten up", so the
 		# character visibly leans into a sprint without that lean being fed back
 		# into the balance servo (which would topple it).
@@ -202,7 +206,7 @@ func hand_position() -> Vector2:
 ## Direction the gun should point.
 func aim_direction() -> Vector2:
 	var dir := aim_point - hand_position()
-	if dir.length() < 1.0:
+	if not is_finite(dir.x) or not is_finite(dir.y) or dir.length_squared() < 1.0:
 		dir = Vector2(facing, 0.0)
 	return dir.normalized()
 
