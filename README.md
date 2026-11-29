@@ -41,8 +41,8 @@ panel, <kbd>F2</kbd> hide HUD.
   Calibrated numerically -- see `tools/sim_balance.py`.
 - **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
   travel, drop, spark off walls and knock limbs around.
-- **A hand-editable ASCII arena** (184x34 tiles) with two buildings, a catwalk
-  over a trench, floating platforms, crates and gun pickups.
+- **A hand-editable flat ASCII arena** (184x34 tiles) with one long floor,
+  player/enemy/dummy spawns, and weapon pickups; no platforms or obstacles.
 - **Bots** that have the same physics problems you do: they strafe, burst-fire,
   lead their shots, panic when knocked over, and go hunting for a gun if they
   lose theirs.
