@@ -11,7 +11,6 @@ extends Node2D
 ##
 ## Bullets get a small spread, drop from gravity only slightly (as in the
 ## Plazma Burst-style games this is a remake of), and expire by range.
-extends Node2D
 
 const SPEED := 1600.0
 const GRAVITY_SCALE := 0.0
