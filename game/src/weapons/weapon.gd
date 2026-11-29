@@ -200,6 +200,10 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_follow_hand()
+	# _follow_hand() can drop the weapon (and clear carrier), so do not read
+	# carrier again unless it is still held.
+	if not is_held():
+		return
 
 	var firing := bool(carrier.get("is_firing"))
 	var wants_reload := bool(carrier.get("wants_reload"))
@@ -230,8 +234,8 @@ func _follow_hand() -> void:
 	# Keep the arm solver pointed at the gun.
 	bal.hold_target = hand
 
-	# Torn-off hand or a big knockback: let go.
-	if bal.ragdoll != null and bal.ragdoll.is_dead:
+	# Torn-off hand, missing body, or a big knockback: let go.
+	if bal.ragdoll == null or not is_instance_valid(bal.ragdoll) or bal.ragdoll.is_dead:
 		drop()
 		return
 	if hand.distance_to(bal.ragdoll.center()) > DROP_DISTANCE + 45.0:
