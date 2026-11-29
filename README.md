@@ -41,11 +41,12 @@ panel, <kbd>F2</kbd> hide HUD.
   Calibrated numerically -- see `tools/sim_balance.py`.
 - **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
   travel, drop, spark off walls and knock limbs around.
-- **A hand-editable flat ASCII arena** (184x34 tiles) with one long floor,
-  player/enemy/dummy spawns, and weapon pickups; no platforms or obstacles.
-- **Bots** that have the same physics problems you do: they strafe, burst-fire,
-  lead their shots, panic when knocked over, and go hunting for a gun if they
-  lose theirs.
+- **Temporary flat test arena** (184x34 tiles) with player/enemy/dummy spawns
+  and weapon pickups. The previous multi-level arena is preserved in
+  `game/maps/arena_full.txt` for later; the flat map is the current test setup.
+- **Bots** use the same ragdoll physics. They can strafe and hunt for guns;
+  shooting is disabled by default during this test phase and can be re-enabled
+  per bot with `shooting_enabled`.
 - **Feedback:** trauma-based screen shake, hitstop, blood, spinning gibs,
   shell casings, muzzle light, 20 procedurally synthesized sounds.
 - **Live tuning:** every constant in the game is a slider in the F1 panel.

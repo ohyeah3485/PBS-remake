@@ -15,6 +15,8 @@ extends Node
 @export var rest_min := 0.35
 @export var rest_max := 1.2
 @export var aggression := 0.55
+## Off by default while the player ragdoll and test arena are being tuned.
+@export var shooting_enabled := false
 
 var character: Character
 var target: Character
@@ -80,6 +82,9 @@ func _physics_process(delta: float) -> void:
 	if randf() < 0.004 and character.balancer != null and character.balancer.grounded:
 		character.wants_jump = true
 	character.move_input = want
+	if not shooting_enabled:
+		character.is_firing = false
+		return
 
 	# Simple line of sight: if the target disappeared behind a wall, look busy.
 	# Unarmed bots go looking for a gun.
