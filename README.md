@@ -38,9 +38,9 @@ panel, <kbd>F2</kbd> hide HUD.
 - **Capture-point balance.** Foot placement is derived from the body's velocity
   (`x + vx/omega`), which is what keeps a physics biped upright while running.
   Calibrated numerically -- see `tools/sim_balance.py`.
-- **Automatic get-up.** An intact ragdoll that stays grounded and badly tilted
-  for 0.8 seconds is briefly frozen and eased back into its standing pose; its
-  collision settings and physics are then restored.
+- **Automatic get-up.** An intact ragdoll that stays grounded and tilted for
+  0.8 seconds is eased back into its standing pose, then receives extra balance
+  assistance. See `docs/get-up-recovery.md` for exact behavior and test steps.
 - **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
   travel, drop, spark off walls and knock limbs around.
 - **Temporary flat test arena** (184x34 tiles) with player/enemy/dummy spawns
