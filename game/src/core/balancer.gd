@@ -39,18 +39,20 @@ const K_GRAV := UPPER_MASS * 980.0 * LEVER
 const KP_FACTOR := 8.0
 const KD_FACTOR := 0.8
 const TORQUE_LIMIT := 3.0
-# Torque is turned into an angular acceleration for the model, clamped, and
-# then mapped back onto the pelvis's real inertia -- that way a wildly wrong
-# part mass can never launch the body into orbit.
+# The model torque is clamped as a desired angular acceleration, then mapped
+# back through the current inertia of the connected ragdoll assembly rather than
+# the pelvis part alone.
 const MAX_ANG_ACCEL := 45.0
 const CAPTURE_GAIN := 1.0
-## If the complete ragdoll stays grounded and badly tilted this long, play a
-## short scripted get-up instead of asking the physics solver to do everything.
-const GET_UP_DELAY := 0.8
-const GET_UP_DURATION := 0.55
-const GET_UP_TILT := 0.65
+## Recovery remains physics-driven: motor torques, planted feet, and bracing arms.
+const RECOVERY_TRIGGER_DELAY := 0.35
 const RECOVERY_MUSCLE_MULTIPLIER := 2.0
 const RECOVERY_ASSIST_TILT := 0.82
+const RECOVERY_RELEASE_TILT := 0.90
+const RECOVERY_RELEASE_PART_TILT := 0.65
+const JOINT_MOTOR_KP_PER_RIG_STIFFNESS := 100.0
+const JOINT_MOTOR_DAMPING_RATIO := 0.9
+const JOINT_MOTOR_MAX_ACCEL := 1200.0
 ## Frequency of the capture-point foot placement (sqrt(g / hip height)).
 const OMEGA := 5.72
 
@@ -80,16 +82,16 @@ var _pelvis: RigidBody2D
 var _torso: RigidBody2D
 var _head: RigidBody2D
 var _foot_n: RigidBody2D
+var _joint_stiffness: Dictionary = {}
 var _down_time := 0.0
-var _get_up_active := false
-var _get_up_elapsed := 0.0
-var _get_up_start: Dictionary = {}
-var _get_up_target: Dictionary = {}
-var _get_up_physics: Dictionary = {}
+var _recovery_active := false
+var _ground_y := INF
 
 
 func _init(r: Ragdoll) -> void:
 	ragdoll = r
+	for joint_def in Array(r.rig.get("joints", [])):
+		_joint_stiffness[str(joint_def.get("child", ""))] = float(joint_def.get("stiffness", 10.0))
 
 
 func _cache() -> void:
@@ -116,30 +118,28 @@ func update(delta: float) -> void:
 	var spine := spine_angle()
 	upright = cos(spine)
 	speed = _pelvis.linear_velocity.x
-	grounded = _is_grounded()
+	_sample_ground()
 	airborne_time = 0.0 if grounded else airborne_time + delta
 
 	if absf(move_input) > 0.1:
 		facing = signf(move_input)
 
-	if _get_up_active:
-		_advance_get_up(delta)
-		return
-
 	var pelvis_tilt := absf(wrapf(_pelvis.global_rotation - ragdoll.global_rotation, -PI, PI))
 	var torso_tilt := pelvis_tilt
 	if _torso != null and is_instance_valid(_torso):
 		torso_tilt = absf(wrapf(_torso.global_rotation - ragdoll.global_rotation, -PI, PI))
-	var badly_tilted := upright < GET_UP_TILT or pelvis_tilt > 0.95 or torso_tilt > 0.95
-	if grounded and badly_tilted:
-		_down_time += delta
-		if _down_time >= GET_UP_DELAY:
-			if _begin_get_up():
-				_advance_get_up(delta)
-				return
-			# Retry later if the ground is not suitable or a joint was broken.
+	var badly_tilted := upright < RECOVERY_ASSIST_TILT or pelvis_tilt > 0.95 or torso_tilt > 0.95
+	if not _recovery_active:
+		if grounded and badly_tilted:
+			_down_time += delta
+			if _down_time >= RECOVERY_TRIGGER_DELAY:
+				_recovery_active = true
+		else:
 			_down_time = 0.0
-	else:
+	elif upright > RECOVERY_RELEASE_TILT \
+			and pelvis_tilt < RECOVERY_RELEASE_PART_TILT \
+			and torso_tilt < RECOVERY_RELEASE_PART_TILT:
+		_recovery_active = false
 		_down_time = 0.0
 
 	_balance(delta, spine)
@@ -165,34 +165,120 @@ func intent() -> Intent:
 	return Intent.IDLE
 
 
-## Cartoon stiffness: after the physics step, rotate each part back towards its
-## parent so a standing body does not slump. Never applied when dead.
-func apply_stiffness() -> void:
-	if ragdoll == null or ragdoll.is_dead or _get_up_active:
+## Actuate each intact pin joint with equal-and-opposite PD torques. The bodies
+## remain physical while the controller regulates their relative angles.
+func apply_joint_motors() -> void:
+	if ragdoll == null or ragdoll.is_dead:
 		return
 	var strength := _effective_muscle_strength()
 	if strength <= 0.0:
 		return
-	for child_name in ragdoll.joints.keys():
-		var child: RigidBody2D = ragdoll.part(str(child_name))
-		if child == null or not is_instance_valid(child):
+	var inverse_inertia_by_body: Dictionary = {}
+	for child_name_value in ragdoll.joints.keys():
+		var child_name := str(child_name_value)
+		var child: RigidBody2D = ragdoll.part(child_name)
+		var parent: RigidBody2D = ragdoll.parent_part(child_name)
+		if child == null or parent == null \
+				or not is_instance_valid(child) or not is_instance_valid(parent):
 			continue
-		var parent: RigidBody2D = ragdoll.parent_part(str(child_name))
-		if parent == null:
-			continue
-		var parent_angle := parent.rotation
-		var child_angle := child.rotation
+		var parent_angle := parent.global_rotation
+		var child_angle := child.global_rotation
 		if not is_finite(parent_angle) or not is_finite(child_angle):
 			continue
-		var diff := wrapf(parent_angle - child_angle, -PI, PI)
-		# A little of the run lean is added on top of "straighten up", so the
-		# character visibly leans into a sprint without that lean being fed back
-		# into the balance servo (which would topple it).
-		diff += _lean_bias(str(child_name))
-		child.angular_velocity += diff * 9.0 * strength
-		child.angular_velocity *= 0.88
-		# A little damping on the parent too, so the body settles.
-		parent.angular_velocity *= 0.99
+		var angle_error := wrapf(parent_angle + _lean_bias(child_name) - child_angle, -PI, PI)
+		var relative_speed := child.angular_velocity - parent.angular_velocity
+		var joint_stiffness := float(_joint_stiffness.get(child_name, 10.0))
+		var motor_scale := _joint_motor_scale(child_name)
+		var kp := JOINT_MOTOR_KP_PER_RIG_STIFFNESS * joint_stiffness * motor_scale * strength
+		var kd := 2.0 * sqrt(maxf(kp, 0.001)) * JOINT_MOTOR_DAMPING_RATIO
+		var max_relative_accel := JOINT_MOTOR_MAX_ACCEL * strength * motor_scale
+		var relative_accel := clampf(kp * angle_error - kd * relative_speed,
+				-max_relative_accel, max_relative_accel)
+		# Equal-and-opposite torque gives the requested relative angular
+		# acceleration without adding spin to the whole character.
+		var child_inverse := _cached_inverse_inertia(child, inverse_inertia_by_body)
+		var parent_inverse := _cached_inverse_inertia(parent, inverse_inertia_by_body)
+		var inverse_inertia := child_inverse + parent_inverse
+		if inverse_inertia <= 0.0:
+			continue
+		var motor_torque := relative_accel / inverse_inertia
+		child.apply_torque(motor_torque)
+		parent.apply_torque(-motor_torque)
+
+
+func _cached_inverse_inertia(body: RigidBody2D, cache: Dictionary) -> float:
+	var body_id := body.get_instance_id()
+	if cache.has(body_id):
+		return float(cache[body_id])
+	# Prefer physics-side inertia; the rig also assigns a custom fallback value.
+	var state: PhysicsDirectBodyState2D = PhysicsServer2D.body_get_direct_state(body.get_rid())
+	var inverse_inertia := 1.0 / maxf(body.inertia, 1.0)
+	if state != null:
+		inverse_inertia = state.inverse_inertia
+	if not is_finite(inverse_inertia) or inverse_inertia < 0.0:
+		inverse_inertia = 0.0
+	cache[body_id] = inverse_inertia
+	return inverse_inertia
+
+
+func _connected_group_inertia(cache: Dictionary) -> float:
+	var connected: Dictionary = {}
+	var pending: Array = ["pelvis"]
+	var joint_defs: Array = Array(ragdoll.rig.get("joints", []))
+	while not pending.is_empty():
+		var part_name := str(pending.pop_back())
+		if connected.has(part_name):
+			continue
+		var body: RigidBody2D = ragdoll.part(part_name)
+		if body == null or not is_instance_valid(body):
+			continue
+		connected[part_name] = body
+		for joint_def in joint_defs:
+			var child_name := str(joint_def.get("child", ""))
+			var parent_name := str(joint_def.get("parent", ""))
+			var joint: PinJoint2D = ragdoll.joints.get(child_name)
+			if joint == null or not is_instance_valid(joint):
+				continue
+			if parent_name == part_name:
+				pending.append(child_name)
+			elif child_name == part_name:
+				pending.append(parent_name)
+
+	var total_mass := 0.0
+	var center := Vector2.ZERO
+	for body_value in connected.values():
+		var body := body_value as RigidBody2D
+		if body == null or not is_instance_valid(body):
+			continue
+		total_mass += body.mass
+		center += body.global_position * body.mass
+	if total_mass <= 0.0:
+		return 0.0
+	center /= total_mass
+
+	var moment := 0.0
+	for body_value in connected.values():
+		var body := body_value as RigidBody2D
+		if body == null or not is_instance_valid(body):
+			continue
+		var inverse_inertia := _cached_inverse_inertia(body, cache)
+		if inverse_inertia > 0.0:
+			moment += 1.0 / inverse_inertia
+		moment += body.mass * body.global_position.distance_squared_to(center)
+	return moment
+
+
+func _joint_motor_scale(child_name: String) -> float:
+	# Let the gait/arm target servos bend the limbs; keep the core much firmer.
+	match child_name:
+		"thigh_n", "thigh_f":
+			return 0.35
+		"shin_n", "shin_f", "uarm_n", "uarm_f":
+			return 0.22
+		"foot_n", "foot_f", "farm_n", "farm_f", "hand_n", "hand_f":
+			return 0.16
+		_:
+			return 1.0
 
 
 ## Extra angle (radians) a part should lean by, relative to its parent.
@@ -216,30 +302,39 @@ func _lean_bias(part_name: String) -> float:
 func spine_angle() -> float:
 	if _pelvis == null or not is_instance_valid(_pelvis):
 		return 0.0
-	var top: Vector2 = _head.global_position if _head != null and is_instance_valid(_head) else _torso.global_position
+	var top: Vector2 = _torso.global_position
+	if _head != null and is_instance_valid(_head):
+		top = _head.global_position
 	var up := top - _pelvis.global_position
 	return -atan2(-up.x, -up.y)
 
 
-func _is_grounded() -> bool:
+func _sample_ground() -> void:
+	grounded = false
+	_ground_y = INF
 	if ragdoll == null or not is_instance_valid(ragdoll):
-		return false
+		return
 	var space := ragdoll.get_world_2d().direct_space_state
-	# Any limb can be the part touching the floor when the character is prone.
+	var nearest_distance := INF
+	# Probe below every part so prone bodies and multi-level ledges use the
+	# nearest reachable surface, not only whatever lies under the pelvis.
 	for body_value in ragdoll.parts.values():
 		var body := body_value as RigidBody2D
 		if body == null or not is_instance_valid(body):
 			continue
 		var from := body.global_position + Vector2(0.0, -4.0)
-		var to := body.global_position + Vector2(0.0, 16.0)
+		var to := body.global_position + Vector2(0.0, 128.0)
 		var query := PhysicsRayQueryParameters2D.create(from, to, 1)
-		if not space.intersect_ray(query).is_empty():
-			return true
-	return false
-
-
-func is_getting_up() -> bool:
-	return _get_up_active
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			continue
+		var point: Vector2 = hit.get("position", Vector2.ZERO)
+		var distance := point.y - body.global_position.y
+		if distance >= -4.0 and distance < nearest_distance:
+			nearest_distance = distance
+			_ground_y = point.y
+		if distance >= -4.0 and distance <= 16.0:
+			grounded = true
 
 
 func _effective_muscle_strength() -> float:
@@ -252,138 +347,11 @@ func _effective_muscle_strength() -> float:
 		if _torso != null and is_instance_valid(_torso):
 			tilted = tilted or absf(wrapf(
 					_torso.global_rotation - ragdoll.global_rotation, -PI, PI)) > 0.95
-	# Give the balance and leg servos extra authority when the intact body is
-	# grounded and leaning, instead of adding a vertical shove that can bounce
-	# the hips away from the floor.
-	if grounded and tilted:
+	# Boost muscle while prone, and keep it boosted until the recovery controller
+	# has actually brought the torso and pelvis upright.
+	if _recovery_active or (grounded and tilted):
 		muscle *= RECOVERY_MUSCLE_MULTIPLIER
 	return muscle
-
-
-func _begin_get_up() -> bool:
-	if ragdoll == null or ragdoll.is_dead or ragdoll.parts.is_empty():
-		return false
-	var required_joints: Array = Array(ragdoll.rig.get("joints", []))
-	if required_joints.is_empty() or ragdoll.joints.size() != required_joints.size():
-		return false
-	var pelvis: RigidBody2D = ragdoll.part("pelvis")
-	if pelvis == null or not is_instance_valid(pelvis):
-		return false
-
-	# The rig's rest pose is a simple standing pose. Find the floor beneath the
-	# pelvis, then animate each frozen rigidbody back to those rest offsets.
-	var parts_def: Dictionary = Dictionary(ragdoll.rig.get("parts", {}))
-	var pelvis_meta: Dictionary = Dictionary(parts_def.get("pelvis", {}))
-	var pelvis_rest: Array = Array(pelvis_meta.get("rest", [0.0, 0.0]))
-	if pelvis_rest.size() < 2:
-		return false
-	var root_offset := Vector2(float(pelvis_rest[0]), float(pelvis_rest[1])) \
-			.rotated(ragdoll.global_rotation)
-	var root_x := pelvis.global_position.x - root_offset.x
-	var ray_from := Vector2(root_x, pelvis.global_position.y - 128.0)
-	var ray_to := Vector2(root_x, pelvis.global_position.y + 128.0)
-	var query := PhysicsRayQueryParameters2D.create(ray_from, ray_to, 1)
-	var hit := ragdoll.get_world_2d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return false
-	var ground_point: Vector2 = hit.get("position", Vector2.ZERO)
-	var pose_origin := Vector2(root_x, ground_point.y - 0.5)
-	var pose_rotation := ragdoll.global_rotation
-
-	var start_pose: Dictionary = {}
-	var target_pose: Dictionary = {}
-	var saved_physics: Dictionary = {}
-	for part_name_value in ragdoll.parts.keys():
-		var part_name := str(part_name_value)
-		var body: RigidBody2D = ragdoll.part(part_name)
-		var part_meta: Dictionary = Dictionary(parts_def.get(part_name, {}))
-		var rest: Array = Array(part_meta.get("rest", []))
-		if body == null or not is_instance_valid(body) or rest.size() < 2:
-			return false
-		start_pose[part_name] = {
-			"position": body.global_position,
-			"rotation": body.global_rotation,
-		}
-		var rest_offset := Vector2(float(rest[0]), float(rest[1])).rotated(pose_rotation)
-		target_pose[part_name] = {
-			"position": pose_origin + rest_offset,
-			"rotation": pose_rotation,
-		}
-		saved_physics[part_name] = {
-			"layer": body.collision_layer,
-			"mask": body.collision_mask,
-			"freeze": body.freeze,
-		}
-
-	# Temporarily take the intact rig out of physics so the pose animation and
-	# collision solver cannot fight each other. Collision settings are restored
-	# when the get-up finishes.
-	for part_name_value in start_pose.keys():
-		var part_name := str(part_name_value)
-		var body: RigidBody2D = ragdoll.part(part_name)
-		body.sleeping = false
-		body.linear_velocity = Vector2.ZERO
-		body.angular_velocity = 0.0
-		body.collision_layer = 0
-		body.collision_mask = 0
-		body.freeze = true
-
-	_get_up_start = start_pose
-	_get_up_target = target_pose
-	_get_up_physics = saved_physics
-	_get_up_elapsed = 0.0
-	_get_up_active = true
-	_down_time = 0.0
-	return true
-
-
-func _advance_get_up(delta: float) -> void:
-	if not _get_up_active:
-		return
-	_get_up_elapsed = minf(_get_up_elapsed + delta, GET_UP_DURATION)
-	var progress := clampf(_get_up_elapsed / GET_UP_DURATION, 0.0, 1.0)
-	var eased := progress * progress * (3.0 - 2.0 * progress)
-	for part_name_value in _get_up_start.keys():
-		var part_name := str(part_name_value)
-		var body: RigidBody2D = ragdoll.part(part_name)
-		if body == null or not is_instance_valid(body):
-			continue
-		var start: Dictionary = _get_up_start[part_name]
-		var target: Dictionary = _get_up_target[part_name]
-		var from_position: Vector2 = start.get("position", body.global_position)
-		var to_position: Vector2 = target.get("position", body.global_position)
-		var from_rotation: float = start.get("rotation", body.global_rotation)
-		var to_rotation: float = target.get("rotation", body.global_rotation)
-		body.global_position = from_position.lerp(to_position, eased)
-		body.global_rotation = lerp_angle(from_rotation, to_rotation, eased)
-		body.linear_velocity = Vector2.ZERO
-		body.angular_velocity = 0.0
-	if progress >= 1.0:
-		_finish_get_up()
-
-
-func _finish_get_up() -> void:
-	for part_name_value in _get_up_target.keys():
-		var part_name := str(part_name_value)
-		var body: RigidBody2D = ragdoll.part(part_name)
-		if body == null or not is_instance_valid(body):
-			continue
-		var target: Dictionary = _get_up_target[part_name]
-		var saved: Dictionary = _get_up_physics[part_name]
-		body.global_position = target.get("position", body.global_position)
-		body.global_rotation = float(target.get("rotation", body.global_rotation))
-		body.linear_velocity = Vector2.ZERO
-		body.angular_velocity = 0.0
-		body.collision_layer = int(saved.get("layer", 0))
-		body.collision_mask = int(saved.get("mask", 0))
-		body.freeze = bool(saved.get("freeze", false))
-		body.sleeping = false
-	_get_up_start.clear()
-	_get_up_target.clear()
-	_get_up_physics.clear()
-	_get_up_elapsed = 0.0
-	_get_up_active = false
-	_down_time = 0.0
 
 
 func hand_position() -> Vector2:
@@ -404,7 +372,7 @@ func aim_direction() -> Vector2:
 # --------------------------------------------------------------------------
 # balance
 # --------------------------------------------------------------------------
-func _balance(delta: float, spine: float) -> void:
+func _balance(_delta: float, spine: float) -> void:
 	var muscle := _effective_muscle_strength()
 	if muscle <= 0.0 or not is_instance_valid(_pelvis):
 		return
@@ -439,15 +407,19 @@ func _balance(delta: float, spine: float) -> void:
 	var limit := K_GRAV * TORQUE_LIMIT * muscle
 	torque_model = clampf(torque_model, -limit, limit)
 	var ang_accel := clampf(torque_model / INERTIA, -MAX_ANG_ACCEL * muscle, MAX_ANG_ACCEL * muscle)
-	_pelvis.apply_torque(ang_accel * maxf(_pelvis.inertia, 1.0))
+	var inertia_cache: Dictionary = {}
+	var body_inertia := _connected_group_inertia(inertia_cache)
+	if body_inertia <= 0.0:
+		body_inertia = INERTIA
+	var balance_torque := clampf(ang_accel * body_inertia, -limit, limit)
+	_pelvis.apply_torque(balance_torque)
 
 	# 4. Air steering: a small spin so turning in the air is responsive.
 	if not grounded:
 		_pelvis.apply_torque(-move_input * 2600.0 * muscle)
 
-	# Recovery is handled by the stronger tilted-body servos and the scripted
-	# get-up pose below. Avoid the old pelvis-only launch force: it could bounce
-	# the hips away from the floor and make the body fall again.
+	# Tilted-body recovery uses the same active motors, grounded foot targets,
+	# and arm bracing; no part is frozen or teleported into a pose.
 
 
 # --------------------------------------------------------------------------
@@ -469,8 +441,9 @@ func _legs(delta: float) -> void:
 	var travel := clampf(absf(_pelvis.linear_velocity.x) / 60.0, 0.15, 1.6)
 	gait_phase += delta * (4.0 + 7.0 * travel) * (1.0 if moving else 0.25)
 
-	# In the rig's neutral pose, foot centres sit 31.5 px below the pelvis.
-	var ground_y := pelvic.y + 31.5
+	# Prefer the sampled world surface so feet do not push through the floor;
+	# fall back to the rig's neutral foot offset if the ray found nothing.
+	var ground_y := _ground_y - 1.5 if is_finite(_ground_y) else pelvic.y + 31.5
 	var stance := 4.0 if crouch else 2.0
 	var stride := (15.0 if not crouch else 8.0) * (0.4 + travel * 0.6)
 	var swing_n := sin(gait_phase) * (1.0 if moving else 0.0)
@@ -490,11 +463,18 @@ func _legs(delta: float) -> void:
 
 	# Knees sit between the foot and the hip so the legs fold the right way.
 	# Knees: the shin's centre should sit between its own foot and the hip.
-	_reach(shin_n, foot_n.global_position.lerp(thigh_n.global_position, 0.42), delta, muscle, 1300.0, 0.26)
-	_reach(shin_f, foot_f.global_position.lerp(thigh_f.global_position, 0.42), delta, muscle, 1300.0, 0.26)
+	var knee_n := foot_n.global_position.lerp(thigh_n.global_position, 0.42)
+	var knee_f := foot_f.global_position.lerp(thigh_f.global_position, 0.42)
+	_reach(shin_n, knee_n, delta, muscle, 1300.0, 0.26)
+	_reach(shin_f, knee_f, delta, muscle, 1300.0, 0.26)
 
-	_reach(thigh_n, pelvic + Vector2(-stance * 0.5, 11.0), delta, muscle, 1100.0, 0.22)
-	_reach(thigh_f, pelvic + Vector2(stance * 0.5, 11.0), delta, muscle, 1100.0, 0.22)
+	var thigh_y := pelvic.y + 11.0
+	if _recovery_active and is_finite(_ground_y):
+		# A prone pelvis may be close to the floor; keep the knees/thighs from
+		# targeting a point underneath the ground while extending the legs.
+		thigh_y = minf(thigh_y, _ground_y - 10.0)
+	_reach(thigh_n, Vector2(pelvic.x - stance * 0.5, thigh_y), delta, muscle, 1100.0, 0.22)
+	_reach(thigh_f, Vector2(pelvic.x + stance * 0.5, thigh_y), delta, muscle, 1100.0, 0.22)
 
 	# Stop legs flailing: bite the angular velocity a little while standing.
 	if not moving:
@@ -510,7 +490,7 @@ func _legs(delta: float) -> void:
 func _arms(delta: float) -> void:
 	if not arms_enabled or _torso == null or not is_instance_valid(_torso):
 		return
-	var muscle := GameSettings.getv("muscle_strength")
+	var muscle := _effective_muscle_strength()
 	var torso_pos := _torso.global_position
 	var dir := aim_direction()
 	if not aim_active:
@@ -529,7 +509,12 @@ func _arms(delta: float) -> void:
 	var base := torso_pos + dir * 20.0
 	var hand_target_n := base
 	var hand_target_f := base - dir * 6.0 - perp * 2.0
-	if hold_target != Vector2.INF:
+	if _recovery_active:
+		# Brace both hands against the measured floor to help push the chest up.
+		var brace_y := _ground_y - 1.5 if is_finite(_ground_y) else torso_pos.y + 18.0
+		hand_target_n = Vector2(torso_pos.x - 10.0, brace_y)
+		hand_target_f = Vector2(torso_pos.x + 10.0, brace_y)
+	elif hold_target != Vector2.INF:
 		hand_target_n = hold_target
 		hand_target_f = hold_target - dir * 7.0
 	_reach(hand_n, hand_target_n, delta, muscle, 1200.0, 0.42)
@@ -542,9 +527,11 @@ func _arms(delta: float) -> void:
 	if uarm_f != null:
 		_reach(uarm_f, sh_f, delta, muscle, 900.0, 0.24)
 	if farm_n != null:
-		_reach(farm_n, hand_n.global_position.lerp(sh_n, 0.42) + Vector2(0, 3.0), delta, muscle, 900.0, 0.30)
+		var elbow_n := hand_n.global_position.lerp(sh_n, 0.42) + Vector2(0, 3.0)
+		_reach(farm_n, elbow_n, delta, muscle, 900.0, 0.30)
 	if farm_f != null and hand_f != null:
-		_reach(farm_f, hand_f.global_position.lerp(sh_f, 0.42) + Vector2(0, 3.0), delta, muscle, 900.0, 0.30)
+		var elbow_f := hand_f.global_position.lerp(sh_f, 0.42) + Vector2(0, 3.0)
+		_reach(farm_f, elbow_f, delta, muscle, 900.0, 0.30)
 
 	# Brace: if the torso is spinning hard (recoil, a hit), damp it.
 	if absf(_torso.angular_velocity) > 2.5:
@@ -606,7 +593,8 @@ func _do_jump() -> void:
 		return
 	# A jump is a *velocity change* for the whole body: JUMP_SPEED feels the same
 	# no matter what the parts weigh.
-	var speed := GameSettings.getv("jump_speed") * clampf(GameSettings.getv("muscle_strength"), 0.3, 2.0)
+	var jump_strength := clampf(GameSettings.getv("muscle_strength"), 0.3, 2.0)
+	var speed := GameSettings.getv("jump_speed") * jump_strength
 	ragdoll.apply_body_impulse_velocity(Vector2(move_input * 40.0, -speed))
 	# Legs snap straight so the take-off reads as a push, not a twitch.
 	for leg in ["thigh_n", "thigh_f", "shin_n", "shin_f"]:

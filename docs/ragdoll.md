@@ -60,9 +60,12 @@ KD       = 2*sqrt(KP * I) * .8 # 80% of critical damping
 torque   = -KP*(spine - lean) - KD*angular_velocity     (clamped to 3*K_GRAV)
 ```
 
-The torque is turned into a clamped angular acceleration and mapped back
-through the pelvis's real inertia, so a wrong part mass can never launch the
-body.
+The resulting angular acceleration is clamped, then mapped back to torque
+using the moment of inertia of the currently connected ragdoll group (part
+inertia plus each part's mass-times-distance-squared from the group center).
+That torque is applied at the pelvis. This is still an approximation of the
+articulated physics response and needs in-game tuning; the numerical balance
+script does not model the full ragdoll.
 
 **Capture-point stepping.** The legs are not a walk cycle. Each frame the foot
 target is put where the body would need to step to stop falling:
@@ -74,10 +77,12 @@ foot_x = hip_x + velocity_x / omega         (omega = sqrt(g / hip height))
 This is what keeps a physics biped up while it is running, and it is why the
 character cannot moonwalk: the gait cadence follows the hips' real speed.
 
-**Cosmetic lean.** The visible sprint lean is applied *after* the physics step
-by `apply_stiffness()`, which pulls each part back towards its parent's angle
-plus a small lean bias. It deliberately does not feed back into the balance
-servo -- a lean in the servo would look like a fall and it would fight itself.
+**Joint torques and lean.** `Balancer.apply_joint_motors()` applies a custom PD
+controller at each intact pin joint, using its relative angle error and relative
+angular speed to calculate equal-and-opposite torques. Core joints support an
+optional movement lean from `leaning` and `run_tilt`, but the current character
+code never assigns `leaning`, so no visible run lean is active. Parts remain
+dynamic and collisions stay enabled throughout.
 
 **Arms.** The hands are servoed to a point in front of the chest along the aim
 direction, the elbows trail between shoulder and hand, and the shoulders follow.
@@ -93,7 +98,7 @@ Everything is live in the F1 panel:
 | `muscle_strength` | master gain for every servo (0 = a ragdoll that cannot stand) |
 | `move_accel` / `move_speed` | how hard the hips drive, and top speed |
 | `jump_speed` | take-off velocity (420 px/s clears ~5 tiles) |
-| `run_tilt` | how far the body leans into a sprint (cosmetic) |
+| `run_tilt` | scales joint lean bias (currently inactive; `leaning` is not assigned) |
 | `joint_softness` | pin softness: wobblier limbs at the top of the range |
 | `gravity` | applies to the whole 2D world at runtime |
 
@@ -130,11 +135,12 @@ and dust on walls, and a tracer line so you can see them.
 
 ## 5. Why it never quite falls apart
 
-Three safety nets:
+The body avoids spawn-time joint pops through a few deliberate choices:
 
 - joints are created two physics frames *after* the parts enter the space, with
-  relative velocity zeroed across the pin;
-- a repair pass re-pins any joint that the solver stretched past 7 px, and
-  drops the pin entirely past 84 px instead of teleporting a limb;
-- body parts are locked into their world while alive by the stiffness pass, and
-  are only allowed to go limp when dead.
+  relative velocity matched across the pin;
+- after setup, the pins are left to the physics solver rather than re-created at
+  their original world anchors while the character moves;
+- `apply_joint_motors()` supplies equal-and-opposite torque to connected parts,
+  but never freezes or teleports them. A broken joint is not rebuilt; on death,
+  the joints are removed and the parts become debris.

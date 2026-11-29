@@ -1,16 +1,18 @@
 # Next steps
 
-What is here is a complete playable loop (spawn, fight, die, respawn, kill
-count) with all the hard physics work done. These are the obvious next pieces,
-roughly in order of payoff.
+The project has a playable spawn/fight/death/respawn loop, but its physics still
+needs runtime playtesting and tuning. In particular, the active-ragdoll recovery
+attempt has passed static checks only and is not yet confirmed in Godot. These
+are the remaining pieces, roughly in order of payoff.
 
 ## 1. Play it and tune it first
 
-The balance gains were calibrated numerically (`tools/sim_balance.py`), not by
-feel. Open the project, run it, and spend ten minutes in the F1 panel. The three
-sliders that change the character most are `muscle_strength`, `move_accel` and
-`run_tilt`. If standing feels too stiff, drop `muscle_strength` to ~0.8: the
-body will wobble like a drunk, which is often the look you actually want.
+The balance gains were checked in the simplified model (`tools/sim_balance.py`),
+not against the full Godot ragdoll. Open the project, run it, and spend ten
+minutes in the F1 panel. `muscle_strength` and `move_accel` affect the character;
+`run_tilt` is not visibly wired yet because `Balancer.leaning` is never assigned.
+If standing feels too stiff, reduce `muscle_strength` in small steps and watch
+for wobble or renewed falls.
 
 ## 2. Climbing and ladders
 
