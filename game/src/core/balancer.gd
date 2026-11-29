@@ -189,11 +189,21 @@ func spine_angle() -> float:
 
 
 func _is_grounded() -> bool:
-	if _foot_n == null or not is_instance_valid(_foot_n):
+	if ragdoll == null or not is_instance_valid(ragdoll):
 		return false
-	if absf(_foot_n.linear_velocity.y) > 140.0:
-		return false
-	return _foot_n.global_position.y > _pelvis.global_position.y + 22.0
+	var space := ragdoll.get_world_2d().direct_space_state
+	for part_name in ["pelvis", "shin_n", "shin_f", "foot_n", "foot_f"]:
+		var body: RigidBody2D = ragdoll.part(part_name)
+		if body == null or not is_instance_valid(body):
+			continue
+		# The feet may no longer be below the pelvis when the ragdoll is lying
+		# down. Probe below several lower-body parts instead of relying on pose.
+		var from := body.global_position + Vector2(0.0, -4.0)
+		var to := body.global_position + Vector2(0.0, 16.0)
+		var query := PhysicsRayQueryParameters2D.create(from, to, 1)
+		if not space.intersect_ray(query).is_empty():
+			return true
+	return false
 
 
 func hand_position() -> Vector2:
@@ -258,8 +268,9 @@ func _balance(delta: float, spine: float) -> void:
 	# 5. Stumble recovery: past ~60 degrees the legs kick out and the hips are
 	#    lifted, so a knocked-over body can get back up instead of staying down.
 	if upright < 0.55 and grounded:
-		_pelvis.apply_torque(-signf(spine) * 9000.0 * muscle)
-		_pelvis.apply_central_force(Vector2(0.0, -900.0 * muscle * _pelvis.mass))
+		# The extra upward force must exceed gravity to actually lift a prone body.
+		_pelvis.apply_torque(-signf(spine) * 18000.0 * muscle)
+		_pelvis.apply_central_force(Vector2(0.0, -1800.0 * muscle * _pelvis.mass))
 
 
 # --------------------------------------------------------------------------
