@@ -222,7 +222,9 @@ func rebuild_joints() -> void:
 		var rel := rvb - rva
 		parent.linear_velocity = va + rel * 0.5
 		child.linear_velocity = vb - rel * 0.5
-		j.global_position = anchor
+		# The anchor is in world space; convert it to this Ragdoll's local space
+		# before parenting the joint, otherwise the spawn offset gets applied twice.
+		j.position = to_local(anchor)
 		# Parts and joints are siblings under this Ragdoll, so set their relative
 		# paths directly before the joint enters the tree.
 		j.node_a = NodePath("../part_" + parent_name)
