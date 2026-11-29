@@ -137,7 +137,10 @@ func _make_parts() -> void:
 
 		var cs := CollisionShape2D.new()
 		cs.name = "shape"
-		cs.shape = _shape_for(str(meta.get("shape", "box")), size)
+		var shape_kind := str(meta.get("shape", "box"))
+		cs.shape = _shape_for(shape_kind, size)
+		if shape_kind == "capsule" and size.x > size.y:
+			cs.rotation = PI * 0.5
 		cs.debug_color = Color(0.25, 0.95, 0.55, 0.10)
 		body.add_child(cs)
 
@@ -172,7 +175,6 @@ func _shape_for(shape_kind: String, size: Vector2) -> Shape2D:
 			var cap := CapsuleShape2D.new()
 			cap.radius = maxf(0.5, minf(size.x, size.y) * 0.5)
 			cap.height = maxf(size.x, size.y)
-			cap.rotation = 0.0 if size.y >= size.x else PI * 0.5
 			return cap
 		_:
 			var r := RectangleShape2D.new()
