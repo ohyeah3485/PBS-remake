@@ -118,6 +118,7 @@ func _make_parts() -> void:
 		if not parts_def.has(part_name):
 			continue
 		var meta: Dictionary = parts_def[part_name]
+		var size := Vector2(float(meta["size"][0]), float(meta["size"][1]))
 		var body := RigidBody2D.new()
 		body.name = "part_" + str(part_name)
 		body.add_to_group("ragdoll_parts")
@@ -134,7 +135,6 @@ func _make_parts() -> void:
 		body.set_meta("part_name", str(part_name))
 		body.set_meta("ragdoll", weakref(self))
 
-		var size := Vector2(float(meta["size"][0]), float(meta["size"][1]))
 		var cs := CollisionShape2D.new()
 		cs.name = "shape"
 		cs.shape = _shape_for(str(meta.get("shape", "box")), size)
