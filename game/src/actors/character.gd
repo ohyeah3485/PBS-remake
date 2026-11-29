@@ -118,6 +118,8 @@ func _physics_process(delta: float) -> void:
 	wants_jump = false
 	balancer.hold_target = Vector2.INF if weapon == null else balancer.hold_target
 	balancer.update(delta)
+	if balancer.is_getting_up():
+		is_firing = false
 	# Checkpoint pass: pull each part back towards its parent so the body keeps
 	# its shape instead of folding into a puddle. Velocity-only, so it is still
 	# physics doing the work -- and it stops the moment the body dies.

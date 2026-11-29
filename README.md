@@ -4,9 +4,8 @@ A side-scrolling, physics-based 2D shooter in the spirit of *Plazma Burst 2*,
 built in **Godot 4.7** from the two asset packs already in this repository.
 
 Everything that moves is a ragdoll: the player, the bots, the training dummies,
-the guns on the floor, the gibs. There is not a single character animation in
-the project -- the bodies walk, aim, get knocked over and come apart because
-the physics engine is doing it.
+the guns on the floor, the gibs. Walking and combat are physics-driven; a short
+scripted get-up animation helps intact characters stand after they stay down.
 
 ```
 game/                 the Godot project (open game/project.godot)
@@ -39,6 +38,9 @@ panel, <kbd>F2</kbd> hide HUD.
 - **Capture-point balance.** Foot placement is derived from the body's velocity
   (`x + vx/omega`), which is what keeps a physics biped upright while running.
   Calibrated numerically -- see `tools/sim_balance.py`.
+- **Automatic get-up.** An intact ragdoll that stays grounded and badly tilted
+  for 0.8 seconds is briefly frozen and eased back into its standing pose; its
+  collision settings and physics are then restored.
 - **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
   travel, drop, spark off walls and knock limbs around.
 - **Temporary flat test arena** (184x34 tiles) with player/enemy/dummy spawns

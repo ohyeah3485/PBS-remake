@@ -44,6 +44,11 @@ const TORQUE_LIMIT := 3.0
 # part mass can never launch the body into orbit.
 const MAX_ANG_ACCEL := 45.0
 const CAPTURE_GAIN := 1.0
+## If the complete ragdoll stays grounded and badly tilted this long, play a
+## short scripted get-up instead of asking the physics solver to do everything.
+const GET_UP_DELAY := 0.8
+const GET_UP_DURATION := 0.55
+const GET_UP_TILT := 0.65
 ## Frequency of the capture-point foot placement (sqrt(g / hip height)).
 const OMEGA := 5.72
 
@@ -73,6 +78,12 @@ var _pelvis: RigidBody2D
 var _torso: RigidBody2D
 var _head: RigidBody2D
 var _foot_n: RigidBody2D
+var _down_time := 0.0
+var _get_up_active := false
+var _get_up_elapsed := 0.0
+var _get_up_start: Dictionary = {}
+var _get_up_target: Dictionary = {}
+var _get_up_physics: Dictionary = {}
 
 
 func _init(r: Ragdoll) -> void:
@@ -109,6 +120,26 @@ func update(delta: float) -> void:
 	if absf(move_input) > 0.1:
 		facing = signf(move_input)
 
+	if _get_up_active:
+		_advance_get_up(delta)
+		return
+
+	var pelvis_tilt := absf(wrapf(_pelvis.global_rotation - ragdoll.global_rotation, -PI, PI))
+	var torso_tilt := pelvis_tilt
+	if _torso != null and is_instance_valid(_torso):
+		torso_tilt = absf(wrapf(_torso.global_rotation - ragdoll.global_rotation, -PI, PI))
+	var badly_tilted := upright < GET_UP_TILT or pelvis_tilt > 0.95 or torso_tilt > 0.95
+	if grounded and badly_tilted:
+		_down_time += delta
+		if _down_time >= GET_UP_DELAY:
+			if _begin_get_up():
+				_advance_get_up(delta)
+				return
+			# Retry later if the ground is not suitable or a joint was broken.
+			_down_time = 0.0
+	else:
+		_down_time = 0.0
+
 	_balance(delta, spine)
 	_legs(delta)
 	_arms(delta)
@@ -135,7 +166,7 @@ func intent() -> Intent:
 ## Cartoon stiffness: after the physics step, rotate each part back towards its
 ## parent so a standing body does not slump. Never applied when dead.
 func apply_stiffness() -> void:
-	if ragdoll == null or ragdoll.is_dead:
+	if ragdoll == null or ragdoll.is_dead or _get_up_active:
 		return
 	var strength := GameSettings.getv("muscle_strength")
 	if strength <= 0.0:
@@ -192,18 +223,147 @@ func _is_grounded() -> bool:
 	if ragdoll == null or not is_instance_valid(ragdoll):
 		return false
 	var space := ragdoll.get_world_2d().direct_space_state
-	for part_name in ["pelvis", "shin_n", "shin_f", "foot_n", "foot_f"]:
-		var body: RigidBody2D = ragdoll.part(part_name)
+	# Any limb can be the part touching the floor when the character is prone.
+	for body_value in ragdoll.parts.values():
+		var body := body_value as RigidBody2D
 		if body == null or not is_instance_valid(body):
 			continue
-		# The feet may no longer be below the pelvis when the ragdoll is lying
-		# down. Probe below several lower-body parts instead of relying on pose.
 		var from := body.global_position + Vector2(0.0, -4.0)
 		var to := body.global_position + Vector2(0.0, 16.0)
 		var query := PhysicsRayQueryParameters2D.create(from, to, 1)
 		if not space.intersect_ray(query).is_empty():
 			return true
 	return false
+
+
+func is_getting_up() -> bool:
+	return _get_up_active
+
+
+func _begin_get_up() -> bool:
+	if ragdoll == null or ragdoll.is_dead or ragdoll.parts.is_empty():
+		return false
+	var required_joints: Array = Array(ragdoll.rig.get("joints", []))
+	if required_joints.is_empty() or ragdoll.joints.size() != required_joints.size():
+		return false
+	var pelvis: RigidBody2D = ragdoll.part("pelvis")
+	if pelvis == null or not is_instance_valid(pelvis):
+		return false
+
+	# The rig's rest pose is a simple standing pose. Find the floor beneath the
+	# pelvis, then animate each frozen rigidbody back to those rest offsets.
+	var parts_def: Dictionary = Dictionary(ragdoll.rig.get("parts", {}))
+	var pelvis_meta: Dictionary = Dictionary(parts_def.get("pelvis", {}))
+	var pelvis_rest: Array = Array(pelvis_meta.get("rest", [0.0, 0.0]))
+	if pelvis_rest.size() < 2:
+		return false
+	var root_offset := Vector2(float(pelvis_rest[0]), float(pelvis_rest[1])) \
+			.rotated(ragdoll.global_rotation)
+	var root_x := pelvis.global_position.x - root_offset.x
+	var ray_from := Vector2(root_x, pelvis.global_position.y - 128.0)
+	var ray_to := Vector2(root_x, pelvis.global_position.y + 128.0)
+	var query := PhysicsRayQueryParameters2D.create(ray_from, ray_to, 1)
+	var hit := ragdoll.get_world_2d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return false
+	var ground_point: Vector2 = hit.get("position", Vector2.ZERO)
+	var pose_origin := Vector2(root_x, ground_point.y - 0.5)
+	var pose_rotation := ragdoll.global_rotation
+
+	var start_pose: Dictionary = {}
+	var target_pose: Dictionary = {}
+	var saved_physics: Dictionary = {}
+	for part_name_value in ragdoll.parts.keys():
+		var part_name := str(part_name_value)
+		var body: RigidBody2D = ragdoll.part(part_name)
+		var part_meta: Dictionary = Dictionary(parts_def.get(part_name, {}))
+		var rest: Array = Array(part_meta.get("rest", []))
+		if body == null or not is_instance_valid(body) or rest.size() < 2:
+			return false
+		start_pose[part_name] = {
+			"position": body.global_position,
+			"rotation": body.global_rotation,
+		}
+		var rest_offset := Vector2(float(rest[0]), float(rest[1])).rotated(pose_rotation)
+		target_pose[part_name] = {
+			"position": pose_origin + rest_offset,
+			"rotation": pose_rotation,
+		}
+		saved_physics[part_name] = {
+			"layer": body.collision_layer,
+			"mask": body.collision_mask,
+			"freeze": body.freeze,
+		}
+
+	# Temporarily take the intact rig out of physics so the pose animation and
+	# collision solver cannot fight each other. Collision settings are restored
+	# when the get-up finishes.
+	for part_name_value in start_pose.keys():
+		var part_name := str(part_name_value)
+		var body: RigidBody2D = ragdoll.part(part_name)
+		body.sleeping = false
+		body.linear_velocity = Vector2.ZERO
+		body.angular_velocity = 0.0
+		body.collision_layer = 0
+		body.collision_mask = 0
+		body.freeze = true
+
+	_get_up_start = start_pose
+	_get_up_target = target_pose
+	_get_up_physics = saved_physics
+	_get_up_elapsed = 0.0
+	_get_up_active = true
+	_down_time = 0.0
+	return true
+
+
+func _advance_get_up(delta: float) -> void:
+	if not _get_up_active:
+		return
+	_get_up_elapsed = minf(_get_up_elapsed + delta, GET_UP_DURATION)
+	var progress := clampf(_get_up_elapsed / GET_UP_DURATION, 0.0, 1.0)
+	var eased := progress * progress * (3.0 - 2.0 * progress)
+	for part_name_value in _get_up_start.keys():
+		var part_name := str(part_name_value)
+		var body: RigidBody2D = ragdoll.part(part_name)
+		if body == null or not is_instance_valid(body):
+			continue
+		var start: Dictionary = _get_up_start[part_name]
+		var target: Dictionary = _get_up_target[part_name]
+		var from_position: Vector2 = start.get("position", body.global_position)
+		var to_position: Vector2 = target.get("position", body.global_position)
+		var from_rotation: float = start.get("rotation", body.global_rotation)
+		var to_rotation: float = target.get("rotation", body.global_rotation)
+		body.global_position = from_position.lerp(to_position, eased)
+		body.global_rotation = lerp_angle(from_rotation, to_rotation, eased)
+		body.linear_velocity = Vector2.ZERO
+		body.angular_velocity = 0.0
+	if progress >= 1.0:
+		_finish_get_up()
+
+
+func _finish_get_up() -> void:
+	for part_name_value in _get_up_target.keys():
+		var part_name := str(part_name_value)
+		var body: RigidBody2D = ragdoll.part(part_name)
+		if body == null or not is_instance_valid(body):
+			continue
+		var target: Dictionary = _get_up_target[part_name]
+		var saved: Dictionary = _get_up_physics[part_name]
+		body.global_position = target.get("position", body.global_position)
+		body.global_rotation = float(target.get("rotation", body.global_rotation))
+		body.linear_velocity = Vector2.ZERO
+		body.angular_velocity = 0.0
+		body.collision_layer = int(saved.get("layer", 0))
+		body.collision_mask = int(saved.get("mask", 0))
+		body.freeze = bool(saved.get("freeze", false))
+		body.sleeping = false
+	_get_up_start.clear()
+	_get_up_target.clear()
+	_get_up_physics.clear()
+	_get_up_elapsed = 0.0
+	_get_up_active = false
+	_down_time = 0.0
 
 
 func hand_position() -> Vector2:
