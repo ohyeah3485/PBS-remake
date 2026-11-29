@@ -72,11 +72,9 @@ func _process(_delta: float) -> void:
 	# Move input
 	character.move_input = Input.get_axis("move_left", "move_right")
 
-	# Aim point: in the world, via the camera transform (handles zoom + shake).
-	var mouse := character.get_viewport().get_mouse_position()
-	var world_mouse := mouse
-	if camera != null:
-		world_mouse = camera.screen_to_world(mouse)
+	# CanvasItem converts the viewport mouse position through the active canvas
+	# transform, so this stays correct with camera zoom and scrolling.
+	var world_mouse := character.get_global_mouse_position()
 	character.aim_point = world_mouse
 	character.aim_active = true
 

@@ -122,8 +122,6 @@ func _make_parts() -> void:
 		var body := RigidBody2D.new()
 		body.name = "part_" + str(part_name)
 		body.add_to_group("ragdoll_parts")
-		if GameSettings.getv("self_collision") > 0.5:
-			body.collision_mask = BODY_MASK | LAYER_CHAR
 		body.gravity_scale = 1.0
 		body.can_sleep = false
 		body.contact_monitor = false
@@ -131,7 +129,9 @@ func _make_parts() -> void:
 		body.mass = float(meta.get("mass", 1.0))
 		body.inertia = float(meta.get("mass", 1.0)) * size.length_squared() * 0.16
 		body.collision_layer = LAYER_CHAR
-		body.collision_mask = BODY_MASK
+		body.collision_mask = LAYER_WORLD
+		if GameSettings.getv("self_collision") > 0.5:
+			body.collision_mask = BODY_MASK
 		body.set_meta("part_name", str(part_name))
 		body.set_meta("ragdoll", weakref(self))
 
@@ -182,6 +182,19 @@ func _shape_for(shape_kind: String, size: Vector2) -> Shape2D:
 			return r
 
 
+func _joint_softness_for(joint_def: Dictionary) -> float:
+	return clampf(float(joint_def.get("softness", 5.0)) * 0.02 * _joint_softness, 0.0, 1.0)
+
+
+func set_joint_softness(value: float) -> void:
+	_joint_softness = clampf(value, 0.0, 3.0)
+	for joint_def in Array(rig.get("joints", [])):
+		var child_name := str(joint_def.get("child", ""))
+		var joint: PinJoint2D = joints.get(child_name)
+		if joint != null and is_instance_valid(joint):
+			joint.softness = _joint_softness_for(joint_def)
+
+
 ## (Re)create every pin joint. Called once, a couple of frames after the shapes
 ## are in the world, and again when the joint-softness tuning value changes.
 func rebuild_joints() -> void:
@@ -200,9 +213,8 @@ func rebuild_joints() -> void:
 		var j := PinJoint2D.new()
 		j.name = "joint_" + child_name
 		j.disable_collision = true
-		# A little softness keeps long chains (head on top of three joints) from
-		# ringing, and lets the body absorb hits instead of exploding.
-		j.softness = float(jd.get("softness", 5.0)) * 40.0 * _joint_softness
+		# Higher values are looser, so map the rig's 2–8 scale to a fraction.
+		j.softness = _joint_softness_for(jd)
 		var anchor := _anchor_world(child, jd, "child_anchor")
 		j.set_meta("anchor", anchor)
 		# Zero the relative velocity across the pin, otherwise the very first
