@@ -229,8 +229,10 @@ func rebuild_joints() -> void:
 		parent.linear_velocity = va + rel * 0.5
 		child.linear_velocity = vb - rel * 0.5
 		j.global_position = anchor
-		j.node_a = j.get_path_to(parent)
-		j.node_b = j.get_path_to(child)
+		# Parts and joints are siblings under this Ragdoll, so set their relative
+		# paths directly before the joint enters the tree.
+		j.node_a = NodePath("../part_" + parent_name)
+		j.node_b = NodePath("../part_" + child_name)
 		add_child(j)
 		joints[child_name] = j
 	for p in parts.values():
