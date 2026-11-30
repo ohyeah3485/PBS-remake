@@ -79,7 +79,6 @@ func _build_background() -> ParallaxBackground:
 	var sky := ColorRect.new()
 	sky.color = Color(0.06, 0.07, 0.11)
 	sky.set_anchors_preset(Control.PRESET_FULL_RECT)
-	sky.size = Vector2(4000, 2000)
 	pb.add_child(sky)
 
 	var layers := [
@@ -125,7 +124,8 @@ func _spawn_everyone() -> void:
 
 	# Enemies: staggered around the enemy spawn markers.
 	var weapons := ["smg", "rifle_gray", "pistol", "lmg", "pdw", "rifle_orange"]
-	for i in level.enemy_spawns.size():
+	var enemy_spawns := mini(maxi(enemy_count, 0), level.enemy_spawns.size())
+	for i in enemy_spawns:
 		var pos: Vector2 = level.enemy_spawns[i]
 		var wname: String = weapons[i % weapons.size()]
 		var e := _make_character(pos + Vector2(randf_range(-20, 20), 0), 1, wname, false)
@@ -145,7 +145,8 @@ func _spawn_everyone() -> void:
 		_enemies.append(e)
 
 	# Dummies: unarmed ragdolls that just stand there (and fall over).
-	for i in level.dummy_spawns.size():
+	var dummy_spawns := mini(maxi(dummy_count, 0), level.dummy_spawns.size())
+	for i in dummy_spawns:
 		var d := _make_character(level.dummy_spawns[i] + Vector2(randf_range(-30, 30), 0), 2, "", false)
 		if d == null:
 			continue

@@ -53,6 +53,13 @@ const RECOVERY_RELEASE_PART_TILT := 0.65
 const JOINT_MOTOR_KP_PER_RIG_STIFFNESS := 100.0
 const JOINT_MOTOR_DAMPING_RATIO := 0.9
 const JOINT_MOTOR_MAX_ACCEL := 1200.0
+## Check feet every tick; only scan the rest of a prone body when needed.
+const GROUND_FOOT_PROBES := ["foot_n", "foot_f"]
+const GROUND_BODY_PROBES := [
+	"hand_n", "hand_f", "shin_n", "shin_f", "thigh_n", "thigh_f",
+	"pelvis", "abdomen", "torso", "head", "uarm_n", "uarm_f",
+	"farm_n", "farm_f",
+]
 ## Frequency of the capture-point foot placement (sqrt(g / hip height)).
 const OMEGA := 5.72
 
@@ -83,6 +90,7 @@ var _torso: RigidBody2D
 var _head: RigidBody2D
 var _foot_n: RigidBody2D
 var _joint_stiffness: Dictionary = {}
+var _connected_bodies: Array[RigidBody2D] = []
 var _down_time := 0.0
 var _recovery_active := false
 var _ground_y := INF
@@ -90,6 +98,7 @@ var _ground_y := INF
 
 func _init(r: Ragdoll) -> void:
 	ragdoll = r
+	ragdoll.joint_broken.connect(_on_joint_broken)
 	for joint_def in Array(r.rig.get("joints", [])):
 		_joint_stiffness[str(joint_def.get("child", ""))] = float(joint_def.get("stiffness", 10.0))
 
@@ -99,6 +108,7 @@ func _cache() -> void:
 	_torso = ragdoll.part("torso")
 	_head = ragdoll.part("head")
 	_foot_n = ragdoll.part("foot_n")
+	_refresh_connected_bodies()
 
 
 # --------------------------------------------------------------------------
@@ -173,7 +183,6 @@ func apply_joint_motors() -> void:
 	var strength := _effective_muscle_strength()
 	if strength <= 0.0:
 		return
-	var inverse_inertia_by_body: Dictionary = {}
 	for child_name_value in ragdoll.joints.keys():
 		var child_name := str(child_name_value)
 		var child: RigidBody2D = ragdoll.part(child_name)
@@ -194,11 +203,10 @@ func apply_joint_motors() -> void:
 		var max_relative_accel := JOINT_MOTOR_MAX_ACCEL * strength * motor_scale
 		var relative_accel := clampf(kp * angle_error - kd * relative_speed,
 				-max_relative_accel, max_relative_accel)
-		# Equal-and-opposite torque gives the requested relative angular
-		# acceleration without adding spin to the whole character.
-		var child_inverse := _cached_inverse_inertia(child, inverse_inertia_by_body)
-		var parent_inverse := _cached_inverse_inertia(parent, inverse_inertia_by_body)
-		var inverse_inertia := child_inverse + parent_inverse
+		# Ragdoll.build() assigns each part's custom inertia, avoiding direct
+		# PhysicsServer queries inside this per-frame control loop.
+		var inverse_inertia := 1.0 / maxf(child.inertia, 1.0) \
+				+ 1.0 / maxf(parent.inertia, 1.0)
 		if inverse_inertia <= 0.0:
 			continue
 		var motor_torque := relative_accel / inverse_inertia
@@ -206,22 +214,10 @@ func apply_joint_motors() -> void:
 		parent.apply_torque(-motor_torque)
 
 
-func _cached_inverse_inertia(body: RigidBody2D, cache: Dictionary) -> float:
-	var body_id := body.get_instance_id()
-	if cache.has(body_id):
-		return float(cache[body_id])
-	# Prefer physics-side inertia; the rig also assigns a custom fallback value.
-	var state: PhysicsDirectBodyState2D = PhysicsServer2D.body_get_direct_state(body.get_rid())
-	var inverse_inertia := 1.0 / maxf(body.inertia, 1.0)
-	if state != null:
-		inverse_inertia = state.inverse_inertia
-	if not is_finite(inverse_inertia) or inverse_inertia < 0.0:
-		inverse_inertia = 0.0
-	cache[body_id] = inverse_inertia
-	return inverse_inertia
-
-
-func _connected_group_inertia(cache: Dictionary) -> float:
+func _refresh_connected_bodies() -> void:
+	_connected_bodies.clear()
+	if ragdoll == null or not is_instance_valid(ragdoll):
+		return
 	var connected: Dictionary = {}
 	var pending: Array = ["pelvis"]
 	var joint_defs: Array = Array(ragdoll.rig.get("joints", []))
@@ -232,7 +228,8 @@ func _connected_group_inertia(cache: Dictionary) -> float:
 		var body: RigidBody2D = ragdoll.part(part_name)
 		if body == null or not is_instance_valid(body):
 			continue
-		connected[part_name] = body
+		connected[part_name] = true
+		_connected_bodies.append(body)
 		for joint_def in joint_defs:
 			var child_name := str(joint_def.get("child", ""))
 			var parent_name := str(joint_def.get("parent", ""))
@@ -244,11 +241,16 @@ func _connected_group_inertia(cache: Dictionary) -> float:
 			elif child_name == part_name:
 				pending.append(parent_name)
 
+
+func _on_joint_broken(_child_name: String, _world_pos: Vector2) -> void:
+	_refresh_connected_bodies()
+
+
+func _connected_group_inertia() -> float:
 	var total_mass := 0.0
 	var center := Vector2.ZERO
-	for body_value in connected.values():
-		var body := body_value as RigidBody2D
-		if body == null or not is_instance_valid(body):
+	for body in _connected_bodies:
+		if not is_instance_valid(body):
 			continue
 		total_mass += body.mass
 		center += body.global_position * body.mass
@@ -257,13 +259,10 @@ func _connected_group_inertia(cache: Dictionary) -> float:
 	center /= total_mass
 
 	var moment := 0.0
-	for body_value in connected.values():
-		var body := body_value as RigidBody2D
-		if body == null or not is_instance_valid(body):
+	for body in _connected_bodies:
+		if not is_instance_valid(body):
 			continue
-		var inverse_inertia := _cached_inverse_inertia(body, cache)
-		if inverse_inertia > 0.0:
-			moment += 1.0 / inverse_inertia
+		moment += maxf(body.inertia, 0.0)
 		moment += body.mass * body.global_position.distance_squared_to(center)
 	return moment
 
@@ -315,26 +314,72 @@ func _sample_ground() -> void:
 	if ragdoll == null or not is_instance_valid(ragdoll):
 		return
 	var space := ragdoll.get_world_2d().direct_space_state
+	# Most upright frames need only two short foot probes instead of casting
+	# below every part. When both feet are supported, use the closer surface.
 	var nearest_distance := INF
-	# Probe below every part so prone bodies and multi-level ledges use the
-	# nearest reachable surface, not only whatever lies under the pelvis.
-	for body_value in ragdoll.parts.values():
-		var body := body_value as RigidBody2D
+	for part_name in GROUND_FOOT_PROBES:
+		var body: RigidBody2D = ragdoll.part(part_name)
 		if body == null or not is_instance_valid(body):
 			continue
 		var from := body.global_position + Vector2(0.0, -4.0)
-		var to := body.global_position + Vector2(0.0, 128.0)
+		var to := body.global_position + Vector2(0.0, 16.0)
 		var query := PhysicsRayQueryParameters2D.create(from, to, 1)
 		var hit := space.intersect_ray(query)
 		if hit.is_empty():
 			continue
 		var point: Vector2 = hit.get("position", Vector2.ZERO)
 		var distance := point.y - body.global_position.y
-		if distance >= -4.0 and distance < nearest_distance:
+		if distance >= -4.0 and distance <= 16.0 and distance < nearest_distance:
 			nearest_distance = distance
 			_ground_y = point.y
-		if distance >= -4.0 and distance <= 16.0:
+	if is_finite(nearest_distance):
+		grounded = true
+		return
+
+	# A fallen body can be supported by its hands, torso or head rather than
+	# its feet. Scan those only while tilted/recovering; choose the closest hit
+	# so a nearby ledge wins over a lower, distant floor on the multi-level map.
+	var needs_body_probe := _recovery_active or upright < RECOVERY_ASSIST_TILT
+	if _pelvis != null and is_instance_valid(_pelvis):
+		needs_body_probe = needs_body_probe or absf(wrapf(
+				_pelvis.global_rotation - ragdoll.global_rotation, -PI, PI)) > 0.95
+	if _torso != null and is_instance_valid(_torso):
+		needs_body_probe = needs_body_probe or absf(wrapf(
+				_torso.global_rotation - ragdoll.global_rotation, -PI, PI)) > 0.95
+	if needs_body_probe:
+		nearest_distance = INF
+		for part_name in GROUND_BODY_PROBES:
+			var body: RigidBody2D = ragdoll.part(part_name)
+			if body == null or not is_instance_valid(body):
+				continue
+			var from := body.global_position + Vector2(0.0, -4.0)
+			var to := body.global_position + Vector2(0.0, 16.0)
+			var query := PhysicsRayQueryParameters2D.create(from, to, 1)
+			var hit := space.intersect_ray(query)
+			if hit.is_empty():
+				continue
+			var point: Vector2 = hit.get("position", Vector2.ZERO)
+			var distance := point.y - body.global_position.y
+			if distance >= -4.0 and distance <= 16.0 and distance < nearest_distance:
+				nearest_distance = distance
+				_ground_y = point.y
+		if is_finite(nearest_distance):
 			grounded = true
+			return
+
+	# If recovery briefly lifts the character, keep one floor target available
+	# for the hands rather than casting a long ray from every body part.
+	if _recovery_active:
+		var pelvis: RigidBody2D = ragdoll.part("pelvis")
+		if pelvis == null or not is_instance_valid(pelvis):
+			return
+		var air_from := pelvis.global_position + Vector2(0.0, -4.0)
+		var air_to := pelvis.global_position + Vector2(0.0, 128.0)
+		var air_query := PhysicsRayQueryParameters2D.create(air_from, air_to, 1)
+		var air_hit := space.intersect_ray(air_query)
+		if not air_hit.is_empty():
+			var floor_point: Vector2 = air_hit.get("position", Vector2.ZERO)
+			_ground_y = floor_point.y
 
 
 func _effective_muscle_strength() -> float:
@@ -407,8 +452,7 @@ func _balance(_delta: float, spine: float) -> void:
 	var limit := K_GRAV * TORQUE_LIMIT * muscle
 	torque_model = clampf(torque_model, -limit, limit)
 	var ang_accel := clampf(torque_model / INERTIA, -MAX_ANG_ACCEL * muscle, MAX_ANG_ACCEL * muscle)
-	var inertia_cache: Dictionary = {}
-	var body_inertia := _connected_group_inertia(inertia_cache)
+	var body_inertia := _connected_group_inertia()
 	if body_inertia <= 0.0:
 		body_inertia = INERTIA
 	var balance_torque := clampf(ang_accel * body_inertia, -limit, limit)
@@ -594,8 +638,8 @@ func _do_jump() -> void:
 	# A jump is a *velocity change* for the whole body: JUMP_SPEED feels the same
 	# no matter what the parts weigh.
 	var jump_strength := clampf(GameSettings.getv("muscle_strength"), 0.3, 2.0)
-	var speed := GameSettings.getv("jump_speed") * jump_strength
-	ragdoll.apply_body_impulse_velocity(Vector2(move_input * 40.0, -speed))
+	var jump_speed := GameSettings.getv("jump_speed") * jump_strength
+	ragdoll.apply_body_impulse_velocity(Vector2(move_input * 40.0, -jump_speed))
 	# Legs snap straight so the take-off reads as a push, not a twitch.
 	for leg in ["thigh_n", "thigh_f", "shin_n", "shin_f"]:
 		var b: RigidBody2D = ragdoll.part(leg)

@@ -28,7 +28,7 @@ and come apart because the physics engine is doing it.
 
 | Path | What |
 | --- | --- |
-| `src/core/ragdoll.gd` | 18 rigid parts + 15 pin joints, damage, dismemberment |
+| `src/core/ragdoll.gd` | 16 physical parts + 15 pin joints, damage, dismemberment |
 | `src/core/balancer.gd` | the "muscles": balance, gait, aim, recoil and active recovery |
 | `src/actors/character.gd` | health, weapons, facing, death (shared by player and bot) |
 | `src/actors/player_controller.gd` | keyboard/mouse -> intent |

@@ -32,7 +32,7 @@ panel, <kbd>F2</kbd> hide HUD.
 
 ## What's implemented
 
-- **Active ragdolls.** 18 rigid parts, 15 pin joints, muscles that keep the body
+- **Active ragdolls.** 16 physical parts, 15 pin joints, muscles that keep the body
   standing, a force-driven gait, aim solvers for the arms, recoil that actually
   moves you, dismemberment, and heads that pop off.
 - **Capture-point balance.** Foot placement is derived from body velocity

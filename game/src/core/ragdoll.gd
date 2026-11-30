@@ -32,6 +32,7 @@ const LAYER_PICKUP := 8
 
 const BODY_MASK := LAYER_WORLD | LAYER_CHAR
 const DEBRIS_MASK := LAYER_WORLD | LAYER_PICKUP
+const CCD_PARTS := ["head", "hand_n", "hand_f", "foot_n", "foot_f"]
 
 # Create joints only after the shapes have entered the physics space.
 const JOINT_DELAY_FRAMES := 2
@@ -121,7 +122,9 @@ func _make_parts() -> void:
 		body.gravity_scale = 1.0
 		body.can_sleep = false
 		body.contact_monitor = false
-		body.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE
+		# Shape-cast CCD is expensive; keep it on small, fast parts only.
+		body.continuous_cd = RigidBody2D.CCD_MODE_CAST_SHAPE \
+			if str(part_name) in CCD_PARTS else RigidBody2D.CCD_MODE_DISABLED
 		body.mass = float(meta.get("mass", 1.0))
 		body.inertia = float(meta.get("mass", 1.0)) * size.length_squared() * 0.16
 		body.collision_layer = LAYER_CHAR

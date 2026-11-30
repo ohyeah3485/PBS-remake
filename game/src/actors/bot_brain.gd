@@ -7,6 +7,8 @@ extends Node
 ## Difficulty is three knobs in [member profile]: how fast it reacts, how badly
 ## it aims, and how long it waits between bursts.
 
+const TARGET_REFRESH_INTERVAL := 0.2
+
 @export var sight_range := 720.0
 @export var reaction_time := 0.35
 @export var aim_error_deg := 5.0
@@ -22,14 +24,13 @@ var character: Character
 var target: Character
 
 var _reaction := 0.0
+var _target_refresh := 0.0
 var _burst := 0.0
 var _rest := 0.5
 var _firing := false
 var _strafe := 1.0
 var _strafe_timer := 0.0
 var _aim_offset := Vector2.ZERO
-var _repath := 0.0
-var _stuck := 0.0
 
 
 func setup(c: Character) -> void:
@@ -40,7 +41,11 @@ func setup(c: Character) -> void:
 func _physics_process(delta: float) -> void:
 	if character == null or not is_instance_valid(character) or character.is_dead:
 		return
-	target = _pick_target()
+	_target_refresh -= delta
+	if _target_refresh <= 0.0 or target == null \
+			or not is_instance_valid(target) or target.is_dead:
+		target = _pick_target()
+		_target_refresh = TARGET_REFRESH_INTERVAL
 	if target == null:
 		_idle(delta)
 		return
@@ -130,7 +135,7 @@ func _nearest_pickup(from: Vector2) -> Node2D:
 	return best
 
 
-func _idle(delta: float) -> void:
+func _idle(_delta: float) -> void:
 	character.move_input = 0.0
 	character.is_firing = false
 	_reaction = 0.0

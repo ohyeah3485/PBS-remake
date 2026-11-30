@@ -8,13 +8,16 @@ attached limbs connected.
 
 ## What the controller does
 
-1. **Detects a fall.** The ground check raycasts downward below each ragdoll
-   part and counts a hit on the world collision layer. A hand, shoulder, head,
-   or leg can be the contact; the feet do not need to be below the pelvis. The
-   controller uses the nearest hit below any part for its floor target. A
-   character is considered badly tilted when `upright < 0.82` (about 35 degrees
-   from vertical), or when the pelvis or torso is rotated more than `0.95`
-   radians (about 54 degrees) relative to the character root.
+1. **Detects a fall.** Two short rays below the feet are checked every physics
+   update. If neither foot is close to the world, the controller probes other
+   parts only when the body is tilted or already recovering; a hand, torso,
+   head, pelvis or leg can provide support. It uses the closest nearby hit as
+   the floor target. During recovery, if no part is close to the ground, one
+   longer pelvis ray can still provide a hand-bracing target without marking
+   the character grounded. A character is considered badly tilted when
+   `upright < 0.82` (about 35 degrees from vertical), or when the pelvis or
+   torso is rotated more than `0.95` radians (about 54 degrees) relative to the
+   character root.
 2. **Enables recovery mode.** If the character is grounded and badly tilted for
    about **0.35 seconds**, recovery mode begins. The grounded, tilted muscle
    boost can already apply during that short lead-in.
