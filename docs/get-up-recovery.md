@@ -25,36 +25,57 @@ attached limbs connected.
    `stiffness` from `game/assets/char/rig.json` to calculate a damped PD torque
    from relative angle error and relative angular speed. Equal-and-opposite
    torques are applied to the two connected bodies. These are custom torques
-   acting across the pin joints, not built-in PinJoint2D motors. The feet and
-   hands also have force-based position targets.
+   acting across the pin joints, not built-in PinJoint2D motors. The balance
+   torque damps the measured pelvis-to-head spine-axis rate, matching the same
+   angle used for the posture error.
 4. **Braces against the floor.** When grounded and a floor hit is available,
    foot centers target about **1.5 pixels above** it; during an airborne moment,
-   feet tuck about 15 pixels below the pelvis. In recovery, thigh targets are
-   clamped above the floor and hands reach about 1.5 pixels above the sampled
-   floor beside the torso (or fall back to a point below the torso if no floor
-   hit is found). This gives the physics controller a way to push against the
-   ground rather than merely rotating in place.
+   feet tuck about 15 pixels below the pelvis. The feet now use an **8 px
+   half-stance** normally and an **11 px half-stance** during recovery (the old
+   2 px targets let them overlap). Their grounded targets shift toward the
+   capture point by `clamp(vx / omega, -20, 20)` pixels. In recovery, thigh
+   targets are clamped above the floor and hands reach 14 pixels to either side
+   of the torso, about 1.5 pixels above the sampled floor (or fall back to a
+   point below the torso if no floor hit is found). This gives the physical
+   support a usable width and a chance to catch a moving body.
 5. **Boosts the muscles.** `muscle_strength` is multiplied by **2** while
    grounded and tilted; after recovery mode starts, that boost stays on until
    `upright > 0.90` and both the pelvis and torso are within `0.65` radians
-   (about 37 degrees) of the character root. The code uses
-   `muscle_strength = 1.0` by default; it can be changed in the F1 tuning panel.
+   (about 37 degrees) of the character root. Limb joint motors also strengthen
+   modestly during this state. The code uses `muscle_strength = 1.0` by default;
+   it can be changed in the F1 tuning panel.
 
 The controller does not reset body positions. Broken joints are not recreated,
 so recovery may fail if the ragdoll is badly damaged. Once recovery mode starts,
 it remains active until its upright/settled thresholds are reached, even if the
 character briefly leaves the floor.
 
+## Why the earlier controller could look worm-like
+
+Static review found that the old standing feet were targeted only **2 pixels**
+to either side of the pelvis, so their collision shapes could overlap and
+provided almost no support width. The code also applied a horizontal braking
+force but did not actually move the feet toward the capture point. Finally, its
+posture angle measured the pelvis-to-head axis while its damping term used only
+pelvis spin. The update widens the support, adds bounded capture-point foot
+placement, and damps the measured spine rate instead. These are code-level
+contributors, not a confirmed runtime diagnosis; Godot testing is still needed.
+
 ## How to test it
 
 1. Open `game/project.godot` with **Godot 4.7.2**, then open
    `game/scenes/main.tscn` and press **F6**. **F5** now starts the separate
    Animation Lab; the recovery test is part of the retained physics shooter.
-2. Press **F1** and leave `muscle_strength` at **1.0** or higher.
+2. Press **F1** and leave `muscle_strength` at **1.0** or higher. The bottom
+   of that panel now shows live recovery diagnostics: `grounded`, recovery
+   phase (`OFF` / `ARMING` / `ACTIVE`), dwell timer, upright score, spine angle
+   and rate, sampled floor height, and connected joint count.
 3. Knock the player over on the flat test floor and release the movement keys.
-   Watch for the torso to rotate, the feet to move toward the floor, and the arms
-   to brace. Recovery mode starts after about **0.35 seconds** of being grounded
-   and badly tilted; the time to stand, if it succeeds, is physics-dependent.
+   Watch for the torso to rotate, the feet to spread under the hips, and the arms
+   to brace. Recovery mode should enter `ACTIVE` after about **0.35 seconds** of
+   being grounded and badly tilted; the time to stand, if it succeeds, is
+   physics-dependent. If it stays `OFF` while prone, the `grounded` and
+   `floor_y` fields show whether floor detection is the blocker.
 4. After standing, try **A/D**, **Space**, and firing. Bots should still move but
    remain quiet by default.
 

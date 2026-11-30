@@ -44,6 +44,10 @@ const TORQUE_LIMIT := 3.0
 # the pelvis part alone.
 const MAX_ANG_ACCEL := 45.0
 const CAPTURE_GAIN := 1.0
+const STANCE_HALF_WIDTH := 8.0
+const RECOVERY_STANCE_HALF_WIDTH := 11.0
+const MAX_CAPTURE_STEP := 20.0
+const RECOVERY_HAND_SPREAD := 14.0
 ## Recovery remains physics-driven: motor torques, planted feet, and bracing arms.
 const RECOVERY_TRIGGER_DELAY := 0.35
 const RECOVERY_MUSCLE_MULTIPLIER := 2.0
@@ -126,6 +130,7 @@ func update(delta: float) -> void:
 	_jump_cooldown = maxf(0.0, _jump_cooldown - delta)
 
 	var spine := spine_angle()
+	var spine_rate := spine_angular_velocity()
 	upright = cos(spine)
 	speed = _pelvis.linear_velocity.x
 	_sample_ground()
@@ -152,7 +157,7 @@ func update(delta: float) -> void:
 		_recovery_active = false
 		_down_time = 0.0
 
-	_balance(delta, spine)
+	_balance(delta, spine, spine_rate)
 	_legs(delta)
 	_arms(delta)
 	if jump_queued:
@@ -173,6 +178,23 @@ func intent() -> Intent:
 	if absf(move_input) > 0.15:
 		return Intent.WALK
 	return Intent.IDLE
+
+
+func recovery_debug_text() -> String:
+	var phase := "ACTIVE" if _recovery_active else "ARMING" if _down_time > 0.0 else "OFF"
+	var floor_text := "%.1f" % _ground_y if is_finite(_ground_y) else "none"
+	var joint_total := Array(ragdoll.rig.get("joints", [])).size() if ragdoll != null else 0
+	var joint_live := ragdoll.joints.size() if ragdoll != null else 0
+	var summary_format := (
+		"Recovery %s | grounded=%s | dwell=%.2f/%.2f | "
+		+ "upright=%.2f | spine=%.1f deg | rate=%.1f | "
+		+ "floor_y=%s | joints=%d/%d"
+	)
+	return summary_format % [
+		phase, str(grounded), _down_time, RECOVERY_TRIGGER_DELAY, upright,
+		rad_to_deg(spine_angle()), spine_angular_velocity(), floor_text,
+		joint_live, joint_total,
+	]
 
 
 ## Actuate each intact pin joint with equal-and-opposite PD torques. The bodies
@@ -269,13 +291,15 @@ func _connected_group_inertia() -> float:
 
 func _joint_motor_scale(child_name: String) -> float:
 	# Let the gait/arm target servos bend the limbs; keep the core much firmer.
+	# Recovery raises limb alignment modestly while the separate target servos
+	# place the feet and bracing hands.
 	match child_name:
 		"thigh_n", "thigh_f":
-			return 0.35
+			return 0.45 if _recovery_active else 0.35
 		"shin_n", "shin_f", "uarm_n", "uarm_f":
-			return 0.22
+			return 0.30 if _recovery_active else 0.22
 		"foot_n", "foot_f", "farm_n", "farm_f", "hand_n", "hand_f":
-			return 0.16
+			return 0.22 if _recovery_active else 0.16
 		_:
 			return 1.0
 
@@ -298,14 +322,38 @@ func _lean_bias(part_name: String) -> float:
 # state helpers
 # --------------------------------------------------------------------------
 ## Body lean in radians: 0 = perfectly upright, positive = leaning right.
+func _spine_top() -> RigidBody2D:
+	if _head != null and is_instance_valid(_head):
+		return _head
+	if _torso != null and is_instance_valid(_torso):
+		return _torso
+	return null
+
+
 func spine_angle() -> float:
 	if _pelvis == null or not is_instance_valid(_pelvis):
 		return 0.0
-	var top: Vector2 = _torso.global_position
-	if _head != null and is_instance_valid(_head):
-		top = _head.global_position
-	var up := top - _pelvis.global_position
+	var top := _spine_top()
+	if top == null:
+		return 0.0
+	var up := top.global_position - _pelvis.global_position
 	return -atan2(-up.x, -up.y)
+
+
+## Angular velocity of the same pelvis-to-head axis used by spine_angle().
+func spine_angular_velocity() -> float:
+	if _pelvis == null or not is_instance_valid(_pelvis):
+		return 0.0
+	var top := _spine_top()
+	if top == null:
+		return _pelvis.angular_velocity
+	var axis := top.global_position - _pelvis.global_position
+	var length_sq := axis.length_squared()
+	if length_sq < 4.0:
+		return _pelvis.angular_velocity
+	var relative_velocity := top.linear_velocity - _pelvis.linear_velocity
+	var rate := (axis.x * relative_velocity.y - axis.y * relative_velocity.x) / length_sq
+	return clampf(rate, -20.0, 20.0)
 
 
 func _sample_ground() -> void:
@@ -417,7 +465,7 @@ func aim_direction() -> Vector2:
 # --------------------------------------------------------------------------
 # balance
 # --------------------------------------------------------------------------
-func _balance(_delta: float, spine: float) -> void:
+func _balance(_delta: float, spine: float, spine_rate: float) -> void:
 	var muscle := _effective_muscle_strength()
 	if muscle <= 0.0 or not is_instance_valid(_pelvis):
 		return
@@ -436,10 +484,9 @@ func _balance(_delta: float, spine: float) -> void:
 		if b != null and is_instance_valid(b):
 			b.apply_central_force(Vector2(drive * b.mass * 0.5, 0.0))
 
-	# 2. Capture-point foot placement. A foot planted at x + vx/omega is exactly
-	#    where the body has to step to stop falling; asking for that foot pulls
-	#    the centre of mass back over the support and is what keeps the whole
-	#    thing from toppling while it runs.
+	# 2. Horizontal capture correction. _legs() places the feet toward
+	#    x + vx/omega; this complementary force brakes excess centre-of-mass
+	#    speed so the moving support can catch the body instead of chasing it.
 	if grounded:
 		var capture := -OMEGA * _pelvis.linear_velocity.x * CAPTURE_GAIN * muscle
 		_pelvis.apply_central_force(Vector2(capture * _pelvis.mass * 0.5, 0.0))
@@ -447,8 +494,11 @@ func _balance(_delta: float, spine: float) -> void:
 	# 3. Keep the torso up: PD torque about the pelvis, sized against the
 	#    gravity torque (see the constants at the top of the file).
 	var err := spine - leaning
+	# Dampen the measured spine-axis rate, not pelvis spin: the posture error
+	# above is derived from pelvis-to-head position, so its derivative is the
+	# matching feedback signal for recovery and balance.
 	var torque_model := -(K_GRAV * KP_FACTOR * muscle) * err \
-			- (2.0 * sqrt(K_GRAV * KP_FACTOR * INERTIA) * KD_FACTOR * muscle) * _pelvis.angular_velocity
+			- (2.0 * sqrt(K_GRAV * KP_FACTOR * INERTIA) * KD_FACTOR * muscle) * spine_rate
 	var limit := K_GRAV * TORQUE_LIMIT * muscle
 	torque_model = clampf(torque_model, -limit, limit)
 	var ang_accel := clampf(torque_model / INERTIA, -MAX_ANG_ACCEL * muscle, MAX_ANG_ACCEL * muscle)
@@ -480,7 +530,7 @@ func _legs(delta: float) -> void:
 		return
 	var muscle := _effective_muscle_strength()
 	var pelvic := _pelvis.global_position
-	var moving := absf(move_input) > 0.15 and grounded
+	var moving := absf(move_input) > 0.15 and grounded and not _recovery_active
 	# Cadence follows how fast the hips are really travelling: no moonwalking.
 	var travel := clampf(absf(_pelvis.linear_velocity.x) / 60.0, 0.15, 1.6)
 	gait_phase += delta * (4.0 + 7.0 * travel) * (1.0 if moving else 0.25)
@@ -488,15 +538,22 @@ func _legs(delta: float) -> void:
 	# Prefer the sampled world surface so feet do not push through the floor;
 	# fall back to the rig's neutral foot offset if the ray found nothing.
 	var ground_y := _ground_y - 1.5 if is_finite(_ground_y) else pelvic.y + 31.5
-	var stance := 4.0 if crouch else 2.0
+	# The old 2 px half-stance made the feet overlap, leaving almost no
+	# support width. Spread them under the hips and widen further while getting up.
+	var stance := RECOVERY_STANCE_HALF_WIDTH if _recovery_active \
+			else (6.0 if crouch else STANCE_HALF_WIDTH)
+	var capture_step := clampf(_pelvis.linear_velocity.x / OMEGA * CAPTURE_GAIN,
+			-MAX_CAPTURE_STEP, MAX_CAPTURE_STEP) if grounded else 0.0
 	var stride := (15.0 if not crouch else 8.0) * (0.4 + travel * 0.6)
 	var swing_n := sin(gait_phase) * (1.0 if moving else 0.0)
 	var swing_f := sin(gait_phase + PI) * (1.0 if moving else 0.0)
 	var lift := 9.0 if not crouch else 4.0
 
-	var foot_target_n := Vector2(pelvic.x - stance + swing_n * stride,
+	# Step toward the capture point (x + vx / omega) so a moving or recently
+	# shoved body can get its support beneath the predicted centre of mass.
+	var foot_target_n := Vector2(pelvic.x - stance + capture_step + swing_n * stride,
 			ground_y - maxf(0.0, swing_n) * lift)
-	var foot_target_f := Vector2(pelvic.x + stance + swing_f * stride,
+	var foot_target_f := Vector2(pelvic.x + stance + capture_step + swing_f * stride,
 			ground_y - maxf(0.0, swing_f) * lift)
 	if not grounded:
 		foot_target_n = pelvic + Vector2(-stance, 15.0)
@@ -520,12 +577,14 @@ func _legs(delta: float) -> void:
 	_reach(thigh_n, Vector2(pelvic.x - stance * 0.5, thigh_y), delta, muscle, 1100.0, 0.22)
 	_reach(thigh_f, Vector2(pelvic.x + stance * 0.5, thigh_y), delta, muscle, 1100.0, 0.22)
 
-	# Stop legs flailing: bite the angular velocity a little while standing.
-	if not moving:
-		thigh_n.angular_velocity *= 0.90
-		thigh_f.angular_velocity *= 0.90
-		shin_n.angular_velocity *= 0.90
-		shin_f.angular_velocity *= 0.90
+	# Mild, time-scaled damping calms idle legs without cancelling the active
+	# limb motors. During recovery, let the brace and stance targets do the work.
+	if not moving and not _recovery_active:
+		var damping := exp(-2.5 * delta)
+		thigh_n.angular_velocity *= damping
+		thigh_f.angular_velocity *= damping
+		shin_n.angular_velocity *= damping
+		shin_f.angular_velocity *= damping
 
 
 # --------------------------------------------------------------------------
@@ -556,8 +615,8 @@ func _arms(delta: float) -> void:
 	if _recovery_active:
 		# Brace both hands against the measured floor to help push the chest up.
 		var brace_y := _ground_y - 1.5 if is_finite(_ground_y) else torso_pos.y + 18.0
-		hand_target_n = Vector2(torso_pos.x - 10.0, brace_y)
-		hand_target_f = Vector2(torso_pos.x + 10.0, brace_y)
+		hand_target_n = Vector2(torso_pos.x - RECOVERY_HAND_SPREAD, brace_y)
+		hand_target_f = Vector2(torso_pos.x + RECOVERY_HAND_SPREAD, brace_y)
 	elif hold_target != Vector2.INF:
 		hand_target_n = hold_target
 		hand_target_f = hold_target - dir * 7.0

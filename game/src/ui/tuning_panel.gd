@@ -40,7 +40,9 @@ const GROUPS := [
 	]],
 ]
 
+var debug_character: Character
 var _rows: Dictionary = {}   # key -> {slider, value label}
+var _recovery_readout: Label
 
 
 func _ready() -> void:
@@ -82,7 +84,7 @@ func _build() -> void:
 	header.add_child(reset)
 
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 470)
+	scroll.custom_minimum_size = Vector2(0, 400)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	root.add_child(scroll)
 	var list := VBoxContainer.new()
@@ -104,6 +106,14 @@ func _build() -> void:
 	hint.add_theme_color_override("font_color", Color(0.6, 0.65, 0.7))
 	hint.add_theme_font_size_override("font_size", 10)
 	root.add_child(hint)
+
+	_recovery_readout = Label.new()
+	_recovery_readout.text = "Recovery diagnostics: waiting for player."
+	_recovery_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_recovery_readout.custom_minimum_size = Vector2(300, 32)
+	_recovery_readout.add_theme_color_override("font_color", Color(0.75, 0.9, 1.0))
+	_recovery_readout.add_theme_font_size_override("font_size", 10)
+	root.add_child(_recovery_readout)
 
 
 func _make_row(key: String, lo: float, hi: float, step: float) -> Control:
@@ -148,10 +158,33 @@ func refresh() -> void:
 		(row["label"] as Label).text = "%.2f" % v
 
 
+func bind_debug_character(character: Character) -> void:
+	debug_character = character
+	_refresh_recovery_readout()
+
+
+func _process(_delta: float) -> void:
+	if visible:
+		_refresh_recovery_readout()
+
+
+func _refresh_recovery_readout() -> void:
+	if _recovery_readout == null:
+		return
+	if debug_character == null or not is_instance_valid(debug_character):
+		_recovery_readout.text = "Recovery diagnostics: no live player."
+		return
+	if debug_character.balancer == null:
+		_recovery_readout.text = "Recovery diagnostics: Balancer not initialized."
+		return
+	_recovery_readout.text = debug_character.balancer.recovery_debug_text()
+
+
 func toggle() -> void:
 	visible = not visible
 	if visible:
 		refresh()
+		_refresh_recovery_readout()
 	else:
 		closed.emit()
 
