@@ -1,14 +1,21 @@
-# PBS Remake -- side-scrolling physics shooter
+# PBS Remake -- Animation Lab + shooter prototype
 
-A Godot 4.7 project. Everything is a ragdoll: the player, the enemies, the
-dummies. There are no character animations -- the figures walk, aim, fall over
-and come apart because the physics engine is doing it.
+A Godot 4.7 project. The default startup is a physics-free 2D Animation Lab
+that assembles the character's segmented sprites into a joint-pivot rig and
+plays keyframed clips. The original side-scrolling physics shooter remains in
+`scenes/main.tscn` for later.
 
 ## Run it
 
 1. Open Godot 4.7+.
 2. **Import** -> pick `game/project.godot` (this folder), not the repo root.
-3. Press <kbd>F5</kbd>.
+3. Press <kbd>F5</kbd> to run the Animation Lab.
+
+In the lab, use <kbd>A</kbd>/<kbd>D</kbd> or the arrows to walk, <kbd>Space</kbd>
+or <kbd>W</kbd> to jump, and <kbd>Esc</kbd> to return to the shooter. To run the
+shooter directly, open `scenes/main.tscn` and press <kbd>F6</kbd>.
+
+## Shooter controls (`scenes/main.tscn`)
 
 | Key | Action |
 | --- | --- |
@@ -22,12 +29,13 @@ and come apart because the physics engine is doing it.
 | <kbd>Shift</kbd> | slow motion |
 | <kbd>F1</kbd> | physics tuning panel |
 | <kbd>F2</kbd> | hide the HUD |
-| <kbd>F5</kbd> | restart |
 
 ## Where things live
 
 | Path | What |
 | --- | --- |
+| `src/actors/animated_rig.gd` | hierarchical sprite rig and AnimationPlayer clips |
+| `src/world/animation_lab.gd` | no-physics preview controls and stage |
 | `src/core/ragdoll.gd` | 16 physical parts + 15 pin joints, damage, dismemberment |
 | `src/core/balancer.gd` | the "muscles": balance, gait, aim, recoil and active recovery |
 | `src/actors/character.gd` | health, weapons, facing, death (shared by player and bot) |

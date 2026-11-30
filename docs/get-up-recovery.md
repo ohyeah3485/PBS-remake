@@ -47,8 +47,9 @@ character briefly leaves the floor.
 
 ## How to test it
 
-1. In the updated project, open `game/project.godot` with **Godot 4.7.2** and
-   press **F5**.
+1. Open `game/project.godot` with **Godot 4.7.2**, then open
+   `game/scenes/main.tscn` and press **F6**. **F5** now starts the separate
+   Animation Lab; the recovery test is part of the retained physics shooter.
 2. Press **F1** and leave `muscle_strength` at **1.0** or higher.
 3. Knock the player over on the flat test floor and release the movement keys.
    Watch for the torso to rotate, the feet to move toward the floor, and the arms

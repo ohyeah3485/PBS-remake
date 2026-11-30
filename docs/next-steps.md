@@ -1,11 +1,26 @@
 # Next steps
 
-The project has a playable spawn/fight/death/respawn loop, but its physics still
-needs runtime playtesting and tuning. In particular, the active-ragdoll recovery
-attempt has passed static checks only and is not yet confirmed in Godot. These
-are the remaining pieces, roughly in order of payoff.
+The project now starts in a physics-free Animation Lab built from the existing
+segmented character art. This is the current focus: the pivot hierarchy and
+keyframed clips live in `src/actors/animated_rig.gd`, and the preview controls
+are in `src/world/animation_lab.gd`. The original physics shooter remains in
+`scenes/main.tscn`; its active-ragdoll recovery is still unverified and is
+deferred while the animation set is developed.
 
-## 1. Play it and tune it first
+## 1. Extend the animation set
+
+The lab currently has looping idle and walk clips plus jump, fall and landing
+poses. Tune the joint keyframes in `AnimatedRig._build_animations()`, then add
+crouch, run, aim, hurt and weapon-fire clips. Once the poses feel right, consider
+moving the clip data into reusable `.tres` resources so the Animation panel can
+edit them without changing script code.
+
+## Deferred physics-shooter work
+
+The following sections are backlog for `scenes/main.tscn`, not the current
+animation task.
+
+### Play it and tune the shooter
 
 The balance gains were checked in the simplified model (`tools/sim_balance.py`),
 not against the full Godot ragdoll. Open the project, run it, and spend ten

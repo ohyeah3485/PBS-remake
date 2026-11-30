@@ -1,11 +1,11 @@
 # PBS Remake
 
-A side-scrolling, physics-based 2D shooter in the spirit of *Plazma Burst 2*,
-built in **Godot 4.7** from the two asset packs already in this repository.
-
-Everything that moves is a ragdoll: the player, the bots, the training dummies,
-the guns on the floor, the gibs. Walking, combat, and recovery are physics-driven;
-recovery uses joint torques and limb forces rather than a scripted get-up pose.
+A 2D character-action prototype built in **Godot 4.7** from the two asset
+packs already in this repository. The current startup scene is a physics-free
+Animation Lab: it assembles the existing cut sprites into a joint-pivot rig and
+plays keyframed idle, walk, jump, fall, and land clips. The original
+physics-based shooter remains available in `game/scenes/main.tscn` while
+animation work is the focus.
 
 ```
 game/                 the Godot project (open game/project.godot)
@@ -23,18 +23,21 @@ pixelguns_demo.zip    source pack: gun sprite atlas
 1. Install **Godot 4.7** (standard build; the project uses the Compatibility
    renderer so it runs anywhere).
 2. Import `game/project.godot`.
-3. <kbd>F5</kbd>.
+3. Press <kbd>F5</kbd> to run the Animation Lab.
 
-Controls: <kbd>A</kbd>/<kbd>D</kbd> move, <kbd>Space</kbd> jump, mouse aim,
-<kbd>LMB</kbd> fire, <kbd>R</kbd> reload, <kbd>F</kbd> grab/drop a gun,
-<kbd>Q</kbd>/wheel cycle guns, <kbd>Shift</kbd> slow-mo, <kbd>F1</kbd> tuning
-panel, <kbd>F2</kbd> hide HUD.
+In the lab, <kbd>A</kbd>/<kbd>D</kbd> (or arrows) play the walk cycle,
+<kbd>Space</kbd> or <kbd>W</kbd> triggers a jump, and <kbd>Esc</kbd> opens the
+original shooter. To run the shooter directly from the editor, open
+`game/scenes/main.tscn` and press <kbd>F6</kbd>.
 
 ## What's implemented
 
-- **Active ragdolls.** 16 physical parts, 15 pin joints, muscles that keep the body
-  standing, a force-driven gait, aim solvers for the arms, recoil that actually
-  moves you, dismemberment, and heads that pop off.
+- **Animation Lab.** The current startup is a physics-free preview built from
+  the cut-sprite rig; an `AnimationPlayer` drives idle, walk, jump, fall and
+  landing poses around the authored joint pivots.
+- **Active ragdolls.** The retained shooter scene has 16 physical parts and 15
+  pin joints; muscles keep the body standing, drive the gait and aim solvers,
+  and respond to recoil, dismemberment and head loss.
 - **Capture-point balance.** Foot placement is derived from body velocity
   (`x + vx/omega`) and is intended to help a physics biped stay upright while
   running. Gains pass a simplified numerical model; see `tools/sim_balance.py`.

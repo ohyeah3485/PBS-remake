@@ -152,6 +152,8 @@ func toggle() -> void:
 	visible = not visible
 	if visible:
 		refresh()
+	else:
+		closed.emit()
 
 
 func _unhandled_input(event: InputEvent) -> void:
