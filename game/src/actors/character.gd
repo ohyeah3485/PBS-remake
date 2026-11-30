@@ -118,23 +118,12 @@ func _physics_process(delta: float) -> void:
 	wants_jump = false
 	balancer.hold_target = Vector2.INF if weapon == null else balancer.hold_target
 	balancer.update(delta)
-	if balancer.is_getting_up():
-		is_firing = false
-	# Checkpoint pass: pull each part back towards its parent so the body keeps
-	# its shape instead of folding into a puddle. Velocity-only, so it is still
-	# physics doing the work -- and it stops the moment the body dies.
-	balancer.apply_stiffness()
+	# Apply the active PD joint motors for this physics step.
+	balancer.apply_joint_motors()
 	if absf(balancer.facing) > 0.1 and signf(balancer.facing) != facing:
 		facing = signf(balancer.facing)
 		ragdoll.set_facing(facing)
 	_muzzle_light.position = balancer.hand_position() - global_position
-
-
-## Called by the world after the physics step so the visual body never droops
-## into a puddle while alive (and never does while dead, where it should droop).
-func post_physics(delta: float) -> void:
-	if balancer != null and not is_dead:
-		balancer.apply_stiffness()
 
 
 # --------------------------------------------------------------------------
@@ -207,7 +196,7 @@ func grab_pickup() -> void:
 # --------------------------------------------------------------------------
 # damage
 # --------------------------------------------------------------------------
-func _on_part_damaged(part: RigidBody2D, amount: float, is_head: bool) -> void:
+func _on_part_damaged(_part: RigidBody2D, _amount: float, is_head: bool) -> void:
 	if is_dead:
 		return
 	if _hurt_cooldown <= 0.0:

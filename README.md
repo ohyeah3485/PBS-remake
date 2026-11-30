@@ -4,8 +4,8 @@ A side-scrolling, physics-based 2D shooter in the spirit of *Plazma Burst 2*,
 built in **Godot 4.7** from the two asset packs already in this repository.
 
 Everything that moves is a ragdoll: the player, the bots, the training dummies,
-the guns on the floor, the gibs. Walking and combat are physics-driven; a short
-scripted get-up animation helps intact characters stand after they stay down.
+the guns on the floor, the gibs. Walking, combat, and recovery are physics-driven;
+recovery uses joint torques and limb forces rather than a scripted get-up pose.
 
 ```
 game/                 the Godot project (open game/project.godot)
@@ -32,15 +32,16 @@ panel, <kbd>F2</kbd> hide HUD.
 
 ## What's implemented
 
-- **Active ragdolls.** 18 rigid parts, 15 pin joints, muscles that keep the body
+- **Active ragdolls.** 16 physical parts, 15 pin joints, muscles that keep the body
   standing, a force-driven gait, aim solvers for the arms, recoil that actually
   moves you, dismemberment, and heads that pop off.
-- **Capture-point balance.** Foot placement is derived from the body's velocity
-  (`x + vx/omega`), which is what keeps a physics biped upright while running.
-  Calibrated numerically -- see `tools/sim_balance.py`.
-- **Automatic get-up.** An intact ragdoll that stays grounded and tilted for
-  0.8 seconds is eased back into its standing pose, then receives extra balance
-  assistance. See `docs/get-up-recovery.md` for exact behavior and test steps.
+- **Capture-point balance.** Foot placement is derived from body velocity
+  (`x + vx/omega`) and is intended to help a physics biped stay upright while
+  running. Gains pass a simplified numerical model; see `tools/sim_balance.py`.
+- **Active-ragdoll recovery.** All body parts stay dynamic. Custom per-joint PD
+  torques, planted feet and bracing arms attempt to right a tilted character
+  without a snap or freeze. See `docs/get-up-recovery.md` for details and test
+  steps; in-game recovery still needs verification in Godot.
 - **15 guns** with individual damage/rate/spread/recoil/mag/reload, bullets that
   travel, drop, spark off walls and knock limbs around.
 - **Temporary flat test arena** (184x34 tiles) with player/enemy/dummy spawns

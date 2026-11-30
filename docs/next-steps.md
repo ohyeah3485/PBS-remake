@@ -1,16 +1,18 @@
 # Next steps
 
-What is here is a complete playable loop (spawn, fight, die, respawn, kill
-count) with all the hard physics work done. These are the obvious next pieces,
-roughly in order of payoff.
+The project has a playable spawn/fight/death/respawn loop, but its physics still
+needs runtime playtesting and tuning. In particular, the active-ragdoll recovery
+attempt has passed static checks only and is not yet confirmed in Godot. These
+are the remaining pieces, roughly in order of payoff.
 
 ## 1. Play it and tune it first
 
-The balance gains were calibrated numerically (`tools/sim_balance.py`), not by
-feel. Open the project, run it, and spend ten minutes in the F1 panel. The three
-sliders that change the character most are `muscle_strength`, `move_accel` and
-`run_tilt`. If standing feels too stiff, drop `muscle_strength` to ~0.8: the
-body will wobble like a drunk, which is often the look you actually want.
+The balance gains were checked in the simplified model (`tools/sim_balance.py`),
+not against the full Godot ragdoll. Open the project, run it, and spend ten
+minutes in the F1 panel. `muscle_strength` and `move_accel` affect the character;
+`run_tilt` is not visibly wired yet because `Balancer.leaning` is never assigned.
+If standing feels too stiff, reduce `muscle_strength` in small steps and watch
+for wobble or renewed falls.
 
 ## 2. Climbing and ladders
 
@@ -54,14 +56,35 @@ and the HUD/tuning panel are `PROCESS_MODE_ALWAYS`.
 
 ## 7. Performance notes
 
-At 120 physics ticks with 18 rigid bodies per character, ~6 characters is
-comfortable. If you push past that:
+The default flat arena spawns one player, four enemies and two dummies. Each
+active ragdoll has 16 physical parts and 15 pin joints, and the project runs at
+120 physics ticks per second. That is up to 112 rigid bodies and 105 pin joints
+before debris; it may be demanding on slower hardware. There is no Godot
+runtime benchmark in this repository, so do not treat an estimated character
+count as a performance guarantee.
 
-- the biggest win is `can_sleep = true` on ragdoll parts when far from the
-  camera (currently false so muscles always respond);
-- `continuous_cd = CCD_MODE_CAST_SHAPE` on every part is overkill -- only the
-  hands, feet and head need it;
-- `DebrisCleanup` already caps loose debris at 180 bodies and 22 s of life.
+A code-level performance pass now:
+
+- keeps shape-cast CCD on the head, hands and feet only; other parts use
+  discrete collision checks (tunnelling behavior still needs in-game testing);
+- uses two short foot probes during upright movement, scanning other body parts
+  only when tilted/recovering, with a longer pelvis fallback only if recovery
+  has no nearby support hit;
+- refreshes bot target selection every 0.2 seconds while movement and aiming
+  still update each physics frame;
+- caches the pelvis-connected body set for balance-inertia calculations and
+  rebuilds it when an intact character loses a joint;
+- avoids physics-server direct-state lookups in the per-joint motor loop.
+
+These changes have passed static checks only and have not been profiled in
+Godot. To diagnose a slow run, use Godot's Profiler on the same scene and check
+whether physics, script time or rendering dominates. The root `main.gd` node's
+`enemy_count` and `dummy_count` exports now cap map spawns; set both to zero in
+the Inspector to compare a single-player run before changing the 120 Hz physics
+rate, since recovery behavior has not been retested at a different tick rate.
+The editor's warning count alone does not identify the performance bottleneck.
+`can_sleep` is still disabled for ragdoll parts because the muscle controller
+actively drives them. Debris is capped at 180 bodies and 22 s of life.
 
 ## 8. Known limitations
 
