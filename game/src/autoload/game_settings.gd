@@ -150,10 +150,10 @@ func _ensure_input_map() -> void:
 			var ev: InputEvent
 			if code is int and code >= MOUSE_BUTTON_LEFT and code <= MOUSE_BUTTON_XBUTTON2:
 				ev = InputEventMouseButton.new()
-				(ev as InputEventMouseButton).button_index = int(code)
+				(ev as InputEventMouseButton).button_index = int(code) as MouseButton
 			else:
 				ev = InputEventKey.new()
-				(ev as InputEventKey).physical_keycode = int(code)
+				(ev as InputEventKey).physical_keycode = int(code) as Key
 			if not _has_event(str(action), ev):
 				InputMap.action_add_event(str(action), ev)
 

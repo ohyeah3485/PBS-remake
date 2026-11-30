@@ -343,8 +343,8 @@ func apply_body_force(force: Vector2) -> void:
 ## Same, but as an instant change in velocity (px/s) -- used for jumps.
 func apply_body_impulse_velocity(delta_v: Vector2, only: Array = []) -> void:
 	var targets: Array = only if not only.is_empty() else parts.keys()
-	for name in targets:
-		var body: RigidBody2D = parts.get(name)
+	for part_name in targets:
+		var body: RigidBody2D = parts.get(part_name)
 		if body != null and is_instance_valid(body):
 			body.apply_central_impulse(delta_v * body.mass)
 			body.sleeping = false

@@ -7,8 +7,8 @@ config_version=5
 [application]
 
 config/name="PBS Remake"
-config/description="Physics-based 2D shooter: everything is a ragdoll."
-run/main_scene="res://scenes/main.tscn"
+config/description="2D character animation lab and shooter prototype."
+run/main_scene="res://scenes/animation_lab.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.05, 0.06, 0.08, 1)
 config/icon="res://assets/icon.png"

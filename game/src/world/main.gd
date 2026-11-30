@@ -172,7 +172,12 @@ func _make_character(pos: Vector2, team: int, gun: String, is_player: bool) -> C
 	c.start_weapon = gun
 	c.position = pos
 	c.carrier_is_player = is_player
-	c.name = "Player" if is_player else ("Enemy%d" % _enemies.size() if team == 1 else "Dummy%d" % _dummies.size())
+	if is_player:
+		c.name = "Player"
+	elif team == 1:
+		c.name = "Enemy%d" % _enemies.size()
+	else:
+		c.name = "Dummy%d" % _dummies.size()
 	add_child(c)
 	var vis: CharacterVisual = VISUAL_SCRIPT.new()
 	vis.setup(c)
@@ -194,6 +199,7 @@ func _build_ui() -> void:
 	tuning = TUNING_SCRIPT.new()
 	tuning.name = "Tuning"
 	add_child(tuning)
+	tuning.bind_debug_character(player)
 	tuning.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	tuning.position = Vector2(620, 8)
 
@@ -251,7 +257,9 @@ func gib_burst(pos: Vector2, count: int) -> void:
 				Color(0.55, 0.06, 0.09), 12.0)
 
 
-func spawn_weapon_pickup(gun_name: String, pos: Vector2, ammo: int, mags: int, vel := Vector2.ZERO) -> void:
+func spawn_weapon_pickup(
+		gun_name: String, pos: Vector2, ammo: int, mags: int, vel := Vector2.ZERO
+) -> void:
 	if not Weapon.load_all().has(gun_name):
 		return
 	var p: WeaponPickup = PICKUP.create(gun_name, pos, ammo, mags, vel)
@@ -301,7 +309,9 @@ func _detach_corpse(c: Character) -> void:
 
 func respawn_dummy(old: Character) -> void:
 	var idx := _dummies.find(old)
-	var pos := level.dummy_spawns[idx] if idx >= 0 and idx < level.dummy_spawns.size() else level.player_spawn
+	var pos := level.player_spawn
+	if idx >= 0 and idx < level.dummy_spawns.size():
+		pos = level.dummy_spawns[idx]
 	if is_instance_valid(old):
 		old.queue_free()
 	var d := _make_character(pos + Vector2(randf_range(-30, 30), 0), 2, "", false)
@@ -317,6 +327,8 @@ func _respawn_player() -> void:
 		old.queue_free()
 	var fresh := _make_character(spawn, 0, "rifle_black", true)
 	player = fresh
+	if tuning != null and is_instance_valid(tuning):
+		tuning.bind_debug_character(player)
 	player_controller = PLAYER_CONTROLLER.new()
 	player_controller.name = "Controller"
 	player.add_child(player_controller)
